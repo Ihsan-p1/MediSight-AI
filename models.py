@@ -129,6 +129,58 @@ class PainNet(nn.Module):
         x = self.fc2(x)
         return x
 
+# =============================================================
+# 4. MULTI-TASK SHARED-BACKBONE MODEL
+# =============================================================
+class MultiTaskNet(nn.Module):
+    """
+    One shared encoder, three heads. This is what makes "multi-modal" true: until now
+    the three classifiers shared only a face detector, not a representation.
+
+    Input: 224x224 RGB for every task (FER2013 gets upsampled from 48x48).
+    Heads:  emotion 7 / fatigue 2 / pain 3.
+
+    Trained with round-robin batches -- each batch comes from one dataset and updates
+    the shared encoder plus that task's head. The three datasets have no samples in
+    common, so a jointly-labelled batch does not exist.
+
+    `forward(x)` returns all three head outputs. `forward(x, task='emotion')` runs the
+    encoder once and only the requested head, which is what training uses.
+    """
+
+    TASKS = {"emotion": 7, "fatigue": 2, "pain": 3}
+
+    def __init__(self, num_classes=None, pretrained=True, head_hidden=128, dropout=0.2):
+        super(MultiTaskNet, self).__init__()
+        spec = dict(self.TASKS) if num_classes is None else dict(num_classes)
+
+        backbone = models.mobilenet_v2(weights='DEFAULT' if pretrained else None)
+        feat_dim = backbone.classifier[1].in_features
+        backbone.classifier = nn.Identity()   # keep the pooled 1280-d feature
+        self.encoder = backbone
+        self.feat_dim = feat_dim
+
+        self.heads = nn.ModuleDict({
+            task: nn.Sequential(
+                nn.Dropout(dropout),
+                nn.Linear(feat_dim, head_hidden),
+                nn.ReLU(),
+                nn.Dropout(dropout),
+                nn.Linear(head_hidden, n),
+            )
+            for task, n in spec.items()
+        })
+
+    def features(self, x):
+        return self.encoder(x)
+
+    def forward(self, x, task=None):
+        f = self.encoder(x)
+        if task is not None:
+            return self.heads[task](f)
+        return {t: head(f) for t, head in self.heads.items()}
+
+
 if __name__ == "__main__":
     # Simple test
     print("Testing Models...")
@@ -140,8 +192,8 @@ if __name__ == "__main__":
     out = emo_model(dummy_input)
     print(f"EmotionNet Output Shape: {out.shape} (Expected: [2, 7])")
     
-    # Test DrowsinessNet
-    drowsy_model = DrowsinessNet()
+    # Test DrowsinessNet (pretrained=False so the smoke test needs no network)
+    drowsy_model = DrowsinessNet(pretrained=False)
     dummy_rgb = torch.randn(2, 3, 224, 224)
     out = drowsy_model(dummy_rgb)
     print(f"DrowsinessNet Output Shape: {out.shape} (Expected: [2, 2])")
@@ -150,3 +202,15 @@ if __name__ == "__main__":
     pain_model = PainNet()
     out = pain_model(dummy_input)
     print(f"PainNet Output Shape: {out.shape} (Expected: [2, 3])")
+
+    # Test MultiTaskNet (untrained backbone to keep the smoke test offline)
+    mt = MultiTaskNet(pretrained=False)
+    outs = mt(dummy_rgb)
+    print(f"MultiTaskNet emotion: {outs['emotion'].shape} (Expected: [2, 7])")
+    print(f"MultiTaskNet fatigue: {outs['fatigue'].shape} (Expected: [2, 2])")
+    print(f"MultiTaskNet pain:    {outs['pain'].shape} (Expected: [2, 3])")
+
+    total = sum(p.numel() for p in mt.parameters())
+    separate = sum(sum(p.numel() for p in m.parameters())
+                   for m in (EmotionNet(), DrowsinessNet(pretrained=False), PainNet()))
+    print(f"Params -- multitask: {total/1e6:.2f}M vs separate: {separate/1e6:.2f}M")
