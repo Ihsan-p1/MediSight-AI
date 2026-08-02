@@ -96,9 +96,37 @@ def draw_ui_panel(frame, results, fps):
         cv2.putText(frame, conf_text, (300, y_offset),
                    cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 0, 255), 2)
         y_offset += line_height
-    
 
-    
+    # EAR / PERCLOS -- the temporal drowsiness signal. Unlike the three rows above,
+    # this one is not a model output: it is geometry over the face mesh, and it is the
+    # only reading here that can distinguish a blink from falling asleep.
+    if results.get('perclos'):
+        p = results['perclos']
+        if not p['calibrated']:
+            pct = p['calibration_progress'] * 100
+            cv2.putText(frame, f"Calibrating EAR baseline... {pct:.0f}%", (10, y_offset),
+                       cv2.FONT_HERSHEY_SIMPLEX, 0.7, (180, 180, 180), 2)
+            y_offset += line_height
+            cv2.putText(frame, "(keep eyes open)", (10, y_offset),
+                       cv2.FONT_HERSHEY_SIMPLEX, 0.5, (150, 150, 150), 1)
+            y_offset += line_height
+        else:
+            color = (0, 0, 255) if p['drowsy'] else (0, 255, 0)
+            cv2.putText(frame, f"EAR: {p['ear']:.3f}", (10, y_offset),
+                       cv2.FONT_HERSHEY_SIMPLEX, 0.7, color, 2)
+            cv2.putText(frame, f"thr {p['threshold']:.3f}", (170, y_offset),
+                       cv2.FONT_HERSHEY_SIMPLEX, 0.5, (170, 170, 170), 1)
+            cv2.putText(frame, f"PERCLOS: {p['perclos']*100:.0f}%", (300, y_offset),
+                       cv2.FONT_HERSHEY_SIMPLEX, 0.7, color, 2)
+            y_offset += line_height
+
+            cv2.putText(frame, f"blinks: {p['blink_count']}   window: {p['window_samples']}f",
+                       (10, y_offset), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (200, 200, 200), 1)
+            if p['drowsy']:
+                cv2.putText(frame, "DROWSY", (300, y_offset),
+                           cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2)
+            y_offset += line_height
+
     # Inference time
     cv2.putText(frame, f"Inference: {results['inference_time']:.1f}ms", (10, y_offset),
                cv2.FONT_HERSHEY_SIMPLEX, 0.5, (200, 200, 200), 1)
@@ -120,10 +148,16 @@ def main():
                        help='Disable emotion recognition')
     parser.add_argument('--no-fatigue', action='store_true', 
                        help='Disable fatigue detection')
-    parser.add_argument('--no-pain', action='store_true', 
+    parser.add_argument('--no-pain', action='store_true',
                        help='Disable pain detection')
+    parser.add_argument('--no-perclos', action='store_true',
+                       help='Disable the EAR/PERCLOS drowsiness signal')
+    parser.add_argument('--ear-threshold', type=float, default=None,
+                       help='Fixed EAR closure threshold. Omit to auto-calibrate to '
+                            'the individual, which is almost always what you want.')
+    parser.add_argument('--perclos-window', type=float, default=30.0,
+                       help='PERCLOS window in seconds (default: 30)')
 
-    
     args = parser.parse_args()
     
     print("=" * 60)
@@ -132,7 +166,9 @@ def main():
     
     # Initialize MediSight-AI
     print("\nInitializing MediSight-AI...")
-    medisight = MediSightAI(device=args.device)
+    medisight = MediSightAI(device=args.device,
+                            perclos_window=args.perclos_window,
+                            ear_threshold=args.ear_threshold)
     
     # Open camera
     print(f"\nOpening camera {args.camera}...")
@@ -157,15 +193,17 @@ def main():
     print("  E - Toggle emotion recognition")
     print("  F - Toggle fatigue detection")
     print("  P - Toggle pain detection")
-
+    print("  D - Toggle EAR/PERCLOS drowsiness signal")
+    print("  C - Recalibrate EAR baseline (keep eyes open, then press)")
     print("=" * 60)
-    
+
     # State
     enable_emotion = not args.no_emotion
     enable_fatigue = not args.no_fatigue
     enable_pain = not args.no_pain
+    enable_perclos = not args.no_perclos
 
-    
+
     # FPS calculation
     import time
     fps_buffer = []
@@ -182,7 +220,9 @@ def main():
             frame,
             enable_emotion=enable_emotion,
             enable_fatigue=enable_fatigue,
-            enable_pain=enable_pain
+            enable_pain=enable_pain,
+            enable_landmarks=enable_perclos,
+            enable_perclos=enable_perclos
         )
         
         # Calculate FPS
@@ -215,8 +255,14 @@ def main():
         elif key == ord('p'):
             enable_pain = not enable_pain
             print(f"Pain detection: {'ON' if enable_pain else 'OFF'}")
+        elif key == ord('d'):
+            enable_perclos = not enable_perclos
+            print(f"EAR/PERCLOS: {'ON' if enable_perclos else 'OFF'}")
+        elif key == ord('c'):
+            medisight.recalibrate_perclos()
+            print("Recalibrating EAR baseline -- keep your eyes open.")
 
-    
+
     cap.release()
     cv2.destroyAllWindows()
     print("Demo complete!")
