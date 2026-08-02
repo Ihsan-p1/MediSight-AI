@@ -11,15 +11,28 @@ import numpy as np
 from typing import List, Tuple, Optional
 
 
+# Padding added around the detected face box before the crop is handed to a classifier.
+#
+# This is a GUESS and is flagged as such. Training crops come from ImageFolder
+# (pre-cropped, tight); inference crops come from here. If the two differ systematically
+# the models see a domain shift nobody measured. `experiments/crop_sensitivity.py`
+# produces the accuracy-vs-tightness curve that settles the right value; until that has
+# been run against real data, 0.1 stands only because it is what was here before.
+DEFAULT_FACE_PADDING = 0.1
+
+
 class FaceDetector:
     """
     Face detection and landmark extraction using MediaPipe.
     
     Features:
     - Fast face detection (>30 FPS on GPU)
-    - 468-point facial landmarks
+    - 478-point facial landmarks (468 mesh + 10 iris, since refine_landmarks=True)
     - Bounding box extraction
     - ROI extraction for downstream tasks
+
+    Note: requires the legacy `mediapipe.solutions` API, which was removed in
+    mediapipe 1.0. requirements.txt pins mediapipe<1.0 accordingly.
     """
     
     def __init__(self, 
@@ -83,14 +96,23 @@ class FaceDetector:
     
     def get_landmarks(self, image: np.ndarray) -> Optional[np.ndarray]:
         """
-        Extract 468 facial landmarks from the image.
-        
+        Extract facial landmarks from the image.
+
         Args:
             image: Input image (BGR format from OpenCV)
-            
+
         Returns:
-            Numpy array of shape (468, 3) with normalized x, y, z coordinates,
-            or None if no face detected
+            Numpy array of shape (478, 3) with NORMALIZED x, y, z coordinates,
+            or None if no face detected.
+
+            478, not 468: `refine_landmarks=True` appends indices 469-477 for the
+            irises. The previous docstring said 468 and was simply wrong.
+
+            The coordinates are normalized as (x/width, y/height), NOT pixels. Any
+            measurement that compares a vertical distance to a horizontal one -- Eye
+            Aspect Ratio above all -- must multiply by (w, h) first, or the result is
+            skewed by the frame's aspect ratio and changes with camera resolution.
+            See perclos.py.
         """
         # Convert BGR to RGB
         image_rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
@@ -112,15 +134,17 @@ class FaceDetector:
         
         return None
     
-    def get_face_roi(self, image: np.ndarray, 
-                     padding: float = 0.1) -> Optional[Tuple[np.ndarray, Tuple[int, int, int, int]]]:
+    def get_face_roi(self, image: np.ndarray,
+                     padding: float = DEFAULT_FACE_PADDING) -> Optional[Tuple[np.ndarray, Tuple[int, int, int, int]]]:
         """
         Extract face region of interest (ROI) with padding.
-        
+
         Args:
             image: Input image (BGR format from OpenCV)
-            padding: Padding ratio around the face (0.1 = 10% padding)
-            
+            padding: Padding ratio around the face (0.1 = 10% padding).
+                     See DEFAULT_FACE_PADDING -- this value has not been validated
+                     against training-time crop tightness.
+
         Returns:
             Tuple of (face_roi, bbox) where:
             - face_roi: Cropped face image

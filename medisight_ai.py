@@ -17,6 +17,7 @@ import time
 
 from models import EmotionNet, DrowsinessNet, PainNet
 from face_detector import FaceDetector
+from perclos import PerclosTracker, eye_aspect_ratio
 
 from torchvision import transforms
 
@@ -33,21 +34,35 @@ class MediSightAI:
 
     """
     
-    def __init__(self, device: str = 'cuda', checkpoint_dir: str = 'checkpoints'):
+    def __init__(self, device: str = 'cuda', checkpoint_dir: str = 'checkpoints',
+                 perclos_window: float = 30.0,
+                 ear_threshold: Optional[float] = None,
+                 calibration_frames: int = 60):
         """
         Initialize MediSight-AI system.
-        
+
         Args:
             device: Device to run models on ('cuda' or 'cpu')
             checkpoint_dir: Directory containing trained model checkpoints
+            perclos_window: Seconds of history for the PERCLOS measure
+            ear_threshold: Fixed EAR closure threshold. Leave None to auto-calibrate
+                           to the individual (strongly preferred -- see perclos.py)
+            calibration_frames: Open-eye frames used to learn that person's baseline
         """
         self.device = torch.device(device if torch.cuda.is_available() else 'cpu')
         print(f"MediSight-AI initialized on device: {self.device}")
-        
+
         # Initialize face detector
         self.face_detector = FaceDetector()
 
-        
+        # Temporal drowsiness signal. Unlike the three CNNs this needs no training
+        # data -- it is pure geometry over the face mesh, which until now was computed
+        # every frame and discarded.
+        self.perclos = PerclosTracker(window_seconds=perclos_window,
+                                      fixed_threshold=ear_threshold,
+                                      calibration_frames=calibration_frames)
+
+
         # Load trained models
         print("Loading trained models...")
         self.emotion_model = self._load_model(
@@ -110,33 +125,38 @@ class MediSightAI:
         
         return model
     
-    def process_frame(self, frame: np.ndarray, 
+    def process_frame(self, frame: np.ndarray,
                      enable_emotion: bool = True,
                      enable_fatigue: bool = True,
-                     enable_pain: bool = True) -> Dict:
+                     enable_pain: bool = True,
+                     enable_landmarks: bool = True,
+                     enable_perclos: bool = True) -> Dict:
         """
         Process a single video frame and return all predictions.
-        
+
         Args:
             frame: Input frame (BGR format from OpenCV)
             enable_emotion: Whether to run emotion recognition
             enable_fatigue: Whether to run fatigue detection
             enable_pain: Whether to run pain detection
+            enable_landmarks: Whether to extract the face mesh. Required by PERCLOS;
+                              turning it off skips a face-mesh pass (~8ms) when no
+                              consumer needs it.
+            enable_perclos: Whether to update the EAR/PERCLOS tracker
 
-            
         Returns:
             Dictionary containing:
             - 'face_detected': bool
             - 'bbox': (x, y, w, h) or None
-            - 'landmarks': numpy array (468, 3) or None
+            - 'landmarks': numpy array (478, 3) normalized, or None
             - 'emotion': {'label': str, 'confidence': float, 'probabilities': dict} or None
             - 'fatigue': {'label': str, 'confidence': float, 'probabilities': dict} or None
             - 'pain': {'label': str, 'confidence': float, 'probabilities': dict} or None
-
+            - 'perclos': PerclosTracker state dict, or None
             - 'inference_time': float (milliseconds)
         """
         start_time = time.time()
-        
+
         results = {
             'face_detected': False,
             'bbox': None,
@@ -144,47 +164,66 @@ class MediSightAI:
             'emotion': None,
             'fatigue': None,
             'pain': None,
-
+            'perclos': None,
             'inference_time': 0.0
         }
-        
+
         # Detect face and get ROI
         face_data = self.face_detector.get_face_roi(frame)
-        
+
         if face_data is None:
             results['inference_time'] = (time.time() - start_time) * 1000
             return results
-        
+
         face_roi, bbox = face_data
         results['face_detected'] = True
         results['bbox'] = bbox
-        
-        # Get landmarks
-        landmarks = self.face_detector.get_landmarks(frame)
-        results['landmarks'] = landmarks
-        
+
+        # BGR -> RGB, once, before anything touches the crop.
+        #
+        # This is the deployment bug that mattered most. OpenCV hands us BGR;
+        # transforms.ToPILImage() interprets a 3-channel array as RGB and does not
+        # check. Training loaded images through PIL, i.e. RGB. So every deployed
+        # prediction was made on channel-swapped input that the model had never seen
+        # in training -- worst for the fatigue model, which is the only one that keeps
+        # all three channels. Converting here fixes all three prediction paths at once.
+        face_rgb = cv2.cvtColor(face_roi, cv2.COLOR_BGR2RGB)
+
+        # Get landmarks (needed by PERCLOS; skipped entirely when nothing consumes them)
+        if enable_landmarks or enable_perclos:
+            landmarks = self.face_detector.get_landmarks(frame)
+            results['landmarks'] = landmarks
+
+            if enable_perclos and landmarks is not None:
+                h, w = frame.shape[:2]
+                # Landmarks are normalized -- denormalize before taking the ratio.
+                ear = eye_aspect_ratio(landmarks, w, h)
+                results['perclos'] = self.perclos.update(ear)
+
         # Run emotion recognition
         if enable_emotion:
-            results['emotion'] = self._predict_emotion(face_roi)
-        
+            results['emotion'] = self._predict_emotion(face_rgb)
+
         # Run fatigue detection
         if enable_fatigue:
-            results['fatigue'] = self._predict_fatigue(face_roi)
-        
+            results['fatigue'] = self._predict_fatigue(face_rgb)
+
         # Run pain detection
         if enable_pain:
-            results['pain'] = self._predict_pain(face_roi)
-        
+            results['pain'] = self._predict_pain(face_rgb)
 
-        
         results['inference_time'] = (time.time() - start_time) * 1000
-        
+
         return results
+
+    def recalibrate_perclos(self):
+        """Re-learn this person's open-eye EAR baseline (demo hotkey 'c')."""
+        self.perclos.recalibrate()
     
-    def _predict_emotion(self, face_roi: np.ndarray) -> Dict:
-        """Run emotion recognition on face ROI."""
+    def _predict_emotion(self, face_rgb: np.ndarray) -> Dict:
+        """Run emotion recognition on an RGB face ROI (see process_frame for the BGR->RGB fix)."""
         # Preprocess
-        input_tensor = self.emotion_transform(face_roi).unsqueeze(0).to(self.device)
+        input_tensor = self.emotion_transform(face_rgb).unsqueeze(0).to(self.device)
         
         # Inference
         with torch.no_grad():
@@ -204,10 +243,10 @@ class MediSightAI:
             'probabilities': prob_dict
         }
     
-    def _predict_fatigue(self, face_roi: np.ndarray) -> Dict:
-        """Run fatigue detection on face ROI."""
+    def _predict_fatigue(self, face_rgb: np.ndarray) -> Dict:
+        """Run fatigue detection on an RGB face ROI (see process_frame for the BGR->RGB fix)."""
         # Preprocess
-        input_tensor = self.fatigue_transform(face_roi).unsqueeze(0).to(self.device)
+        input_tensor = self.fatigue_transform(face_rgb).unsqueeze(0).to(self.device)
         
         # Inference
         with torch.no_grad():
@@ -227,10 +266,10 @@ class MediSightAI:
             'probabilities': prob_dict
         }
     
-    def _predict_pain(self, face_roi: np.ndarray) -> Dict:
-        """Run pain detection on face ROI."""
+    def _predict_pain(self, face_rgb: np.ndarray) -> Dict:
+        """Run pain detection on an RGB face ROI (see process_frame for the BGR->RGB fix)."""
         # Preprocess
-        input_tensor = self.pain_transform(face_roi).unsqueeze(0).to(self.device)
+        input_tensor = self.pain_transform(face_rgb).unsqueeze(0).to(self.device)
         
         # Inference
         with torch.no_grad():
@@ -360,7 +399,20 @@ class MediSightAI:
             cv2.putText(annotated, text, (10, y_offset),
                        cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 0, 255), 2)
             y_offset += 30
-        
+
+        if results.get('perclos'):
+            p = results['perclos']
+            if not p['calibrated']:
+                text = f"EAR: {p['ear']:.3f}  calibrating {p['calibration_progress']*100:.0f}%"
+                color = (180, 180, 180)
+            else:
+                text = (f"EAR: {p['ear']:.3f}  PERCLOS: {p['perclos']*100:.0f}%"
+                        f"  blinks: {p['blink_count']}")
+                color = (0, 0, 255) if p['drowsy'] else (0, 255, 0)
+            cv2.putText(annotated, text, (10, y_offset),
+                       cv2.FONT_HERSHEY_SIMPLEX, 0.6, color, 2)
+            y_offset += 30
+
         # Inference time
         cv2.putText(annotated, f"Inference: {results['inference_time']:.1f}ms", (10, y_offset),
                    cv2.FONT_HERSHEY_SIMPLEX, 0.5, (200, 200, 200), 1)
