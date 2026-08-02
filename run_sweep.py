@@ -1,0 +1,377 @@
+"""
+Stage 3: one organised batch that produces every number in the UPGRADE.md tables.
+
+Run this once, unattended, on the machine with the GPU and the data. It is designed to
+be an overnight job.
+
+    py -3.10 run_sweep.py                  # everything
+    py -3.10 run_sweep.py --stage ablations
+    py -3.10 run_sweep.py --dry_run        # ~2 min, proves the plumbing works
+
+Ordering is deliberate: the cheap things that can invalidate everything run first.
+  0. pipeline validation (dry runs)  -- if the subject split is broken, stop here
+  1. baselines                       -- cheap, and they contextualise everything else
+  2. ablations on a subsample        -- relative questions tolerate less data
+  3. final full-data runs            -- the shipped models
+  4. evaluation + calibration        -- per-class metrics, ECE, error grids
+  5. crop sensitivity                -- needs a trained emotion checkpoint
+
+Everything is resumable: completed steps are recorded in results/sweep_state.json and
+skipped on a re-run. If the machine falls over at 3am you lose one step, not the night.
+Use --force to re-run regardless.
+
+At the end it writes results/ABLATIONS.md -- markdown tables ready to paste into
+UPGRADE.md and REPORT.md.
+"""
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import time
+
+RESULTS_DIR = "results"
+STATE_PATH = os.path.join(RESULTS_DIR, "sweep_state.json")
+PY = sys.executable
+
+# Ablation grid from UPGRADE.md 4.2. Emotion only -- it is the one task with enough
+# data for these questions to have interesting answers.
+ABLATIONS = [
+    ("abl_A_noaug",   ["--model", "emotion", "--no_aug"]),
+    ("abl_B_aug",     ["--model", "emotion"]),
+    ("abl_C_aug_cw",  ["--model", "emotion", "--class_weights"]),
+    ("abl_D_resnet",  ["--model", "emotion", "--class_weights", "--arch", "resnet18"]),
+]
+
+
+def load_state():
+    if os.path.exists(STATE_PATH):
+        with open(STATE_PATH) as f:
+            return json.load(f)
+    return {"done": {}}
+
+
+def save_state(state):
+    os.makedirs(RESULTS_DIR, exist_ok=True)
+    with open(STATE_PATH, "w") as f:
+        json.dump(state, f, indent=2)
+
+
+def run(step_name, cmd, state, force=False, allow_fail=False):
+    if not force and step_name in state["done"]:
+        print(f"[skip] {step_name} (done {state['done'][step_name]['when']})")
+        return True
+
+    print(f"\n{'=' * 72}\n[run ] {step_name}\n       {' '.join(cmd)}\n{'=' * 72}")
+    t0 = time.time()
+    proc = subprocess.run([PY] + cmd)
+    dt = time.time() - t0
+
+    if proc.returncode != 0:
+        print(f"[FAIL] {step_name} exited {proc.returncode} after {dt:.0f}s")
+        if not allow_fail:
+            print("       Stopping. Fix it and re-run -- completed steps are skipped.")
+        return False
+
+    state["done"][step_name] = {"when": time.strftime("%Y-%m-%d %H:%M:%S"),
+                                "seconds": round(dt, 1), "cmd": cmd}
+    save_state(state)
+    print(f"[ok  ] {step_name} in {dt:.0f}s")
+    return True
+
+
+# =============================================================
+# Stages
+# =============================================================
+
+def stage_validate(a, state):
+    """Stage 0. Blocking: nothing downstream is trustworthy if this is wrong."""
+    ok = True
+    # Cheapest first, so a broken pipeline surfaces in seconds rather than minutes.
+    for task in sorted(a.tasks, key=lambda t: {"pain": 0, "fatigue": 1}.get(t, 2)):
+        ok &= run(f"dryrun_{task}",
+                  ["train.py", "--model", task, "--dry_run",
+                   "--workers", str(a.workers), "--data_root", a.data_root],
+                  state, a.force)
+    if not ok:
+        return False
+
+    # Re-read what the dry runs recorded about the split.
+    dirty = []
+    for task in ("pain", "fatigue"):
+        p = os.path.join(RESULTS_DIR, f"{task}.json")
+        if os.path.exists(p):
+            with open(p) as f:
+                if not json.load(f).get("split_is_clean", True):
+                    dirty.append(task)
+    if dirty:
+        print("\n" + "!" * 72)
+        print(f"!!! Subject parsing FAILED for: {', '.join(dirty)}")
+        print("!!! Every number produced from here would be leaked.")
+        print("!!! Fix subject_of() in dataset_loader.py, then re-run.")
+        print("!" * 72)
+        return False
+    return True
+
+
+def stage_baselines(a, state):
+    ok = True
+    for task in a.tasks:
+        ok &= run(f"baselines_{task}",
+                  ["baselines.py", "--model", task, "--data_root", a.data_root,
+                   "--workers", str(a.workers),
+                   "--resnet_epochs", str(a.resnet_epochs)],
+                  state, a.force, allow_fail=True)
+    return ok
+
+
+def stage_ablations(a, state):
+    ok = True
+    for tag, extra in ABLATIONS:
+        ok &= run(tag,
+                  ["train.py", "--tag", tag, "--epochs", str(a.ablation_epochs),
+                   "--subsample", str(a.subsample), "--workers", str(a.workers),
+                   "--data_root", a.data_root] + extra,
+                  state, a.force, allow_fail=True)
+    return ok
+
+
+def stage_final(a, state):
+    ok = True
+    for task in a.tasks:
+        ok &= run(f"final_{task}",
+                  ["train.py", "--model", task, "--epochs", str(a.epochs),
+                   "--class_weights", "--workers", str(a.workers),
+                   "--data_root", a.data_root],
+                  state, a.force, allow_fail=True)
+    if a.multitask:
+        ok &= run("final_multitask",
+                  ["train.py", "--multitask", "--epochs", str(a.epochs),
+                   "--workers", str(a.workers), "--data_root", a.data_root],
+                  state, a.force, allow_fail=True)
+    return ok
+
+
+def stage_analysis(a, state):
+    ok = True
+    for task in a.tasks:
+        ok &= run(f"eval_{task}",
+                  ["evaluate.py", "--model", task, "--robustness",
+                   "--data_root", a.data_root, "--workers", str(a.workers)],
+                  state, a.force, allow_fail=True)
+        ok &= run(f"calib_{task}",
+                  ["calibrate.py", "--model", task, "--data_root", a.data_root,
+                   "--workers", str(a.workers)],
+                  state, a.force, allow_fail=True)
+    if a.multitask and os.path.exists("checkpoints/multitask_best.pth"):
+        for task in a.tasks:
+            ok &= run(f"eval_multitask_{task}",
+                      ["evaluate.py", "--model", task, "--multitask",
+                       "--data_root", a.data_root, "--workers", str(a.workers)],
+                      state, a.force, allow_fail=True)
+    return ok
+
+
+def stage_crop(a, state):
+    return run("crop_sensitivity",
+               ["experiments/crop_sensitivity.py", "--model", "emotion",
+                "--data_root", a.data_root, "--workers", str(a.workers)],
+               state, a.force, allow_fail=True)
+
+
+# =============================================================
+# Report
+# =============================================================
+
+def _load(name):
+    p = os.path.join(RESULTS_DIR, name)
+    if not os.path.exists(p):
+        return None
+    with open(p) as f:
+        return json.load(f)
+
+
+def _cell(v, fmt="{:.4f}"):
+    return fmt.format(v) if isinstance(v, (int, float)) else "_pending_"
+
+
+def write_report(a):
+    """Assemble results/*.json into markdown tables matching UPGRADE.md section 4."""
+    out = ["# Sweep results", "",
+           f"Generated {time.strftime('%Y-%m-%d %H:%M:%S')}.",
+           f"Ablation subsample fraction: **{a.subsample:.0%}** of the train split "
+           "(val and test at full size).", ""]
+
+    # -- baselines
+    out += ["## Baselines", "",
+            "| Task | Majority | HOG+LinearSVC | ResNet18 | EAR | Ours |",
+            "|------|----------|---------------|----------|-----|------|"]
+    for task in a.tasks:
+        b = _load(f"{task}_baselines.json") or {}
+        bl = b.get("baselines", {})
+        ours = _load(f"{task}.json") or {}
+
+        def g(k):
+            v = bl.get(k, {})
+            return _cell(v.get("accuracy")) if "accuracy" in v else "_pending_"
+
+        out.append(f"| {task} | {g('majority')} | {g('hog_svm')} | {g('resnet18')} "
+                   f"| {g('ear') if task == 'fatigue' else 'n/a'} "
+                   f"| {_cell(ours.get('test_acc'))} |")
+    out.append("")
+
+    # -- ablations
+    out += ["## Ablations (emotion)", "",
+            "| Run | Aug | Weights | Backbone | Val acc | Test acc | Macro-F1 | Disgust recall |",
+            "|-----|-----|---------|----------|---------|----------|----------|----------------|"]
+    spec = {"abl_A_noaug": ("off", "off", "EmotionNet"),
+            "abl_B_aug": ("on", "off", "EmotionNet"),
+            "abl_C_aug_cw": ("on", "on", "EmotionNet"),
+            "abl_D_resnet": ("on", "on", "ResNet18")}
+    for tag, (aug, cw, arch) in spec.items():
+        r = _load(f"{tag}.json") or {}
+        ev = _load(f"{tag}_eval.json") or {}
+        f1 = _cell(ev.get("macro", {}).get("f1"))
+        dis = _cell(ev.get("per_class", {}).get("disgust", {}).get("recall"))
+        out.append(f"| {tag[4]} | {aug} | {cw} | {arch} "
+                   f"| {_cell(r.get('best_val_acc'))} | {_cell(r.get('test_acc'))} "
+                   f"| {f1} | {dis} |")
+    out.append("")
+
+    # -- multitask
+    mt = _load("multitask.json")
+    out += ["## Multi-task vs separate", "",
+            "| Task | Separate | MultiTaskNet | Delta |",
+            "|------|----------|--------------|-------|"]
+    for task in a.tasks:
+        sep = (_load(f"{task}.json") or {}).get("test_acc")
+        joint = (mt or {}).get("test_acc_per_task", {}).get(task)
+        delta = (joint - sep) if isinstance(sep, float) and isinstance(joint, float) else None
+        out.append(f"| {task} | {_cell(sep)} | {_cell(joint)} | "
+                   f"{_cell(delta, '{:+.4f}')} |")
+    out.append("")
+
+    # -- calibration
+    out += ["## Calibration", "",
+            "| Model | ECE before | ECE after | T | Acc unchanged |",
+            "|-------|-----------|-----------|---|---------------|"]
+    for task in a.tasks:
+        c = _load(f"{task}_calibration.json") or {}
+        same = ("yes" if abs(c.get("accuracy_before", 0) -
+                             c.get("accuracy_after", 0)) < 1e-9 else "NO -- bug")
+        out.append(f"| {task} | {_cell(c.get('ece_before'))} "
+                   f"| {_cell(c.get('ece_after'))} | {_cell(c.get('temperature'), '{:.3f}')} "
+                   f"| {same if c else '_pending_'} |")
+    out.append("")
+
+    # -- crop
+    cs = _load("emotion_crop_sensitivity.json")
+    out += ["## Crop-padding sensitivity", ""]
+    if cs:
+        out += ["| Padding | Accuracy |", "|---------|----------|"]
+        out += [f"| {r['padding']:+g} | {r['accuracy']:.4f} |" for r in cs["curve"]]
+        out += ["", f"Best: **{cs['best']['padding']:+g}**  "
+                    f"(current {cs['current_padding']:+g}, "
+                    f"delta {cs['delta_vs_current']:+.4f})", ""]
+    else:
+        out += ["_pending_", ""]
+
+    # -- robustness
+    out += ["## Robustness", "", "| Perturbation | " +
+            " | ".join(a.tasks) + " |", "|---|" + "---|" * len(a.tasks)]
+    evs = {t: _load(f"{t}_eval.json") or {} for t in a.tasks}
+    names = []
+    for t in a.tasks:
+        names = list((evs[t].get("robustness") or {}).get("perturbed", {}).keys()) or names
+    for n in names:
+        cells = []
+        for t in a.tasks:
+            d = (evs[t].get("robustness") or {}).get("perturbed", {}).get(n, {})
+            cells.append(_cell(d.get("delta"), "{:+.4f}"))
+        out.append(f"| {n} | " + " | ".join(cells) + " |")
+    if not names:
+        out.append("| _pending_ |" + " _pending_ |" * len(a.tasks))
+    out.append("")
+
+    # -- integrity
+    out += ["## Split integrity", ""]
+    for task in a.tasks:
+        r = _load(f"{task}.json") or {}
+        c = r.get("split_is_clean")
+        out.append(f"- **{task}**: " + ("subject-disjoint" if c is True else
+                                        "RANDOM SPLIT -- LEAKED" if c is False
+                                        else "_pending_"))
+    out.append("")
+
+    os.makedirs(RESULTS_DIR, exist_ok=True)
+    path = os.path.join(RESULTS_DIR, "ABLATIONS.md")
+    with open(path, "w") as f:
+        f.write("\n".join(out))
+    print(f"\nTables -> {path}")
+    print("Paste these into UPGRADE.md section 4 and REPORT.md.")
+
+
+# =============================================================
+
+def main():
+    ap = argparse.ArgumentParser(description="MediSight-AI Stage 3 sweep")
+    ap.add_argument("--stage", default="all",
+                    choices=["all", "validate", "baselines", "ablations", "final",
+                             "analysis", "crop", "report"])
+    ap.add_argument("--data_root", default="data")
+    ap.add_argument("--tasks", default="emotion,fatigue,pain")
+    ap.add_argument("--epochs", type=int, default=15, help="Final full-data runs")
+    ap.add_argument("--ablation_epochs", type=int, default=8)
+    ap.add_argument("--resnet_epochs", type=int, default=5)
+    ap.add_argument("--subsample", type=float, default=0.3,
+                    help="Train-split fraction for ablations")
+    ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--multitask", action="store_true", default=True)
+    ap.add_argument("--no_multitask", dest="multitask", action="store_false")
+    ap.add_argument("--force", action="store_true", help="Re-run completed steps")
+    ap.add_argument("--skip_validate", action="store_true",
+                    help="Skip stage 0. Only if you have already seen it pass.")
+    ap.add_argument("--dry_run", action="store_true",
+                    help="Tiny end-to-end rehearsal of the whole sweep")
+    a = ap.parse_args()
+
+    a.tasks = [t.strip() for t in a.tasks.split(",") if t.strip()]
+
+    if a.dry_run:
+        a.epochs = a.ablation_epochs = a.resnet_epochs = 1
+        a.subsample = 0.02
+        a.force = True
+        print("DRY RUN: 1 epoch, 2% of data. Proves the plumbing; numbers are noise.\n")
+
+    state = load_state()
+    t0 = time.time()
+
+    stages = {"validate": stage_validate, "baselines": stage_baselines,
+              "ablations": stage_ablations, "final": stage_final,
+              "analysis": stage_analysis, "crop": stage_crop}
+
+    if a.stage == "report":
+        write_report(a)
+        return
+
+    order = (["validate", "baselines", "ablations", "final", "analysis", "crop"]
+             if a.stage == "all" else [a.stage])
+
+    for name in order:
+        if name == "validate" and a.skip_validate:
+            print("[skip] validate (--skip_validate)")
+            continue
+        if not stages[name](a, state) and name == "validate":
+            # Only stage 0 is fatal -- a failed baseline should not cost you the night.
+            print("\nStage 0 failed. Nothing downstream would be trustworthy. Stopping.")
+            write_report(a)
+            return
+
+    write_report(a)
+    print(f"\nSweep finished in {(time.time() - t0) / 60:.1f} min.")
+    print("Remaining by hand: fill UPGRADE.md section 4 and the README/REPORT tables.")
+
+
+if __name__ == "__main__":
+    main()
