@@ -185,6 +185,10 @@ def train_single(args, device):
     optimizer = optim.Adam(model.parameters(), lr=args.lr)
 
     tag = args.tag or args.model
+    if args.dry_run:
+        # A dry run's numbers are meaningless, so it must never overwrite the
+        # checkpoint, history or results of a real run under the same tag.
+        tag += "_dryrun"
     logger = HistoryLogger(tag)
     scaler = torch.amp.GradScaler("cuda", enabled=device.type == "cuda")
 
@@ -246,6 +250,8 @@ def train_multitask(args, device):
     scaler = torch.amp.GradScaler("cuda", enabled=device.type == "cuda")
 
     tag = args.tag or "multitask"
+    if args.dry_run:
+        tag += "_dryrun"
     logger = HistoryLogger(tag)
     os.makedirs(CKPT_DIR, exist_ok=True)
     save_path = os.path.join(CKPT_DIR, f"{tag}_best.pth")
