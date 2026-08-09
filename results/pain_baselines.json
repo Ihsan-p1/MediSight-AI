@@ -1,0 +1,174 @@
+{
+  "task": "pain",
+  "classes": [
+    "disgust",
+    "sadness",
+    "surprise"
+  ],
+  "split_is_clean": true,
+  "baselines": {
+    "majority": {
+      "confusion_matrix": [
+        [
+          0,
+          0,
+          27
+        ],
+        [
+          0,
+          0,
+          9
+        ],
+        [
+          0,
+          0,
+          42
+        ]
+      ],
+      "per_class": {
+        "disgust": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 27
+        },
+        "sadness": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 9
+        },
+        "surprise": {
+          "precision": 0.5384615384615384,
+          "recall": 1.0,
+          "f1": 0.7000000000000001,
+          "support": 42
+        }
+      },
+      "macro": {
+        "precision": 0.1794871794871795,
+        "recall": 0.3333333333333333,
+        "f1": 0.23333333333333336
+      },
+      "weighted": {
+        "precision": 0.28994082840236685,
+        "recall": 0.5384615384615384,
+        "f1": 0.37692307692307697
+      },
+      "accuracy": 0.5384615384615384,
+      "info": {
+        "majority_class": "surprise"
+      }
+    },
+    "hog_svm": {
+      "confusion_matrix": [
+        [
+          27,
+          0,
+          0
+        ],
+        [
+          0,
+          9,
+          0
+        ],
+        [
+          0,
+          1,
+          41
+        ]
+      ],
+      "per_class": {
+        "disgust": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 27
+        },
+        "sadness": {
+          "precision": 0.9,
+          "recall": 1.0,
+          "f1": 0.9473684210526316,
+          "support": 9
+        },
+        "surprise": {
+          "precision": 1.0,
+          "recall": 0.9761904761904762,
+          "f1": 0.9879518072289156,
+          "support": 42
+        }
+      },
+      "macro": {
+        "precision": 0.9666666666666667,
+        "recall": 0.9920634920634921,
+        "f1": 0.9784400760938491
+      },
+      "weighted": {
+        "precision": 0.9884615384615384,
+        "recall": 0.9871794871794872,
+        "f1": 0.9874396370908736
+      },
+      "accuracy": 0.9871794871794872,
+      "info": {
+        "hog_backend": "cv2.HOGDescriptor",
+        "feature_dim": 1764,
+        "train_images": 354,
+        "fit_seconds": 7.4
+      }
+    },
+    "resnet18": {
+      "confusion_matrix": [
+        [
+          27,
+          0,
+          0
+        ],
+        [
+          3,
+          6,
+          0
+        ],
+        [
+          0,
+          5,
+          37
+        ]
+      ],
+      "per_class": {
+        "disgust": {
+          "precision": 0.9,
+          "recall": 1.0,
+          "f1": 0.9473684210526316,
+          "support": 27
+        },
+        "sadness": {
+          "precision": 0.5454545454545454,
+          "recall": 0.6666666666666666,
+          "f1": 0.6,
+          "support": 9
+        },
+        "surprise": {
+          "precision": 1.0,
+          "recall": 0.8809523809523809,
+          "f1": 0.9367088607594937,
+          "support": 42
+        }
+      },
+      "macro": {
+        "precision": 0.8151515151515151,
+        "recall": 0.8492063492063492,
+        "f1": 0.8280257606040418
+      },
+      "weighted": {
+        "precision": 0.912937062937063,
+        "recall": 0.8974358974358975,
+        "f1": 0.901547686157946
+      },
+      "accuracy": 0.8974358974358975,
+      "info": {
+        "epochs": 5,
+        "pretrained": true
+      }
+    }
+  }
+}

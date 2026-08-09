@@ -1,0 +1,45 @@
+{
+  "tag": "emotion",
+  "task": "emotion",
+  "best_val_acc": 0.6407175200278649,
+  "test_acc": 0.6344385622736138,
+  "num_classes": 7,
+  "classes": [
+    "angry",
+    "disgust",
+    "fear",
+    "happy",
+    "neutral",
+    "sad",
+    "surprise"
+  ],
+  "split_is_clean": true,
+  "train_class_counts": {
+    "angry": 3199,
+    "disgust": 346,
+    "fear": 3256,
+    "happy": 5799,
+    "neutral": 4000,
+    "sad": 3844,
+    "surprise": 2523
+  },
+  "checkpoint": "checkpoints\\emotion_best.pth",
+  "config": {
+    "model": "emotion",
+    "multitask": false,
+    "arch": "custom",
+    "epochs": 15,
+    "batch_size": 32,
+    "lr": 0.001,
+    "workers": 4,
+    "data_root": "data",
+    "seed": 42,
+    "tag": null,
+    "no_aug": false,
+    "class_weights": false,
+    "no_pretrained": false,
+    "subsample": 1.0,
+    "dry_run": false
+  },
+  "device": "cuda"
+}

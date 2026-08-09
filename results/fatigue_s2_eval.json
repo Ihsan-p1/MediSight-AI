@@ -1,0 +1,46 @@
+{
+  "tag": "fatigue_s2",
+  "task": "fatigue",
+  "split": "test",
+  "checkpoint": "checkpoints/fatigue_s2_best.pth",
+  "classes": [
+    "Drowsy",
+    "Non Drowsy"
+  ],
+  "split_is_clean": true,
+  "confusion_matrix": [
+    [
+      2644,
+      914
+    ],
+    [
+      1281,
+      1690
+    ]
+  ],
+  "per_class": {
+    "Drowsy": {
+      "precision": 0.6736305732484077,
+      "recall": 0.7431141090500281,
+      "f1": 0.7066684484832287,
+      "support": 3558
+    },
+    "Non Drowsy": {
+      "precision": 0.6490015360983102,
+      "recall": 0.568832043083137,
+      "f1": 0.6062780269058295,
+      "support": 2971
+    }
+  },
+  "macro": {
+    "precision": 0.661316054673359,
+    "recall": 0.6559730760665825,
+    "f1": 0.6564732376945291
+  },
+  "weighted": {
+    "precision": 0.6624232108080738,
+    "recall": 0.663807627508041,
+    "f1": 0.6609861169613337
+  },
+  "accuracy": 0.663807627508041
+}

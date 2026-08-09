@@ -17,10 +17,21 @@ torch>=2.2
 torchvision>=0.17
 
 # Computer vision & face detection
-# mediapipe 1.0 removed the legacy mp.solutions API that face_detector.py uses.
-# Pin below it until that module is ported to the new Tasks API.
-mediapipe>=0.10,<1.0
+# mediapipe dropped the legacy mp.solutions API that face_detector.py uses somewhere
+# between 0.10.21 and 0.10.35, so the ceiling is tighter than the 1.0 the comment here
+# used to claim. Pin below the removal until face_detector is ported to the Tasks API.
+mediapipe>=0.10,<0.10.30
 opencv-python>=4.8,<5.0
+
+# mediapipe 0.10.x calls MessageFactory.GetPrototype, removed in protobuf 5.0, so the
+# ceiling is real and not precautionary: with protobuf >= 5 face detection imports fine
+# and then fails at inference time, which is the worst way for it to break.
+#
+# INSTALL IN A VIRTUALENV. mediapipe imports tensorflow at import time, and tensorflow
+# >= 2.20 ships protobuf 6.31 gencode that refuses to load under a 4.x runtime. The two
+# constraints are unsatisfiable in one interpreter, so sharing a global Python with a
+# recent tensorflow breaks face detection no matter which protobuf is chosen.
+protobuf>=4.25,<5
 
 # Numerics, metrics, plotting
 numpy>=1.24

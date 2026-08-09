@@ -1,7 +1,12 @@
 """
 Baselines. Without these, "66% accuracy" is a number with nothing to compare it to.
 
-Four of them, all scored on the same subject-disjoint test split as the trained models:
+Four of them, all scored on the subject-disjoint test split the trained models use. Two
+of them cap how much of it they process -- HOG because LinearSVC gets slow, EAR because
+MediaPipe runs once per image -- and those caps draw a seeded random subset, never a
+contiguous head. See `subsample_indices`: a head slice of the DDD test split is one
+driver out of four with a different class balance, so it is not the same test set and
+the head-to-head numbers would not be comparable.
 
   majority   -- predict the most common training class. The floor. If a model cannot
                 beat this it has learned nothing at all.
@@ -35,6 +40,28 @@ from dataset_loader import build_datasets
 from evaluate import confusion_matrix, format_report, per_class_metrics
 
 RESULTS_DIR = "results"
+
+
+def subsample_indices(dataset, limit, seed=0):
+    """
+    Indices to score, as a seeded random subset rather than a contiguous head.
+
+    `range(limit)` is wrong here and the reason is specific to how this project splits.
+    ImageFolder sorts samples by class, and the subject-disjoint split hands out whole
+    subjects, so index order is (subject, class)-clustered. Taking the first 3000 of the
+    6529 DDD test frames yields A=2663 plus O=337 -- one driver, not the four the split
+    contains -- and shifts the class balance from 54.5/45.5 to 58.3/41.7. Every metric
+    computed on it then describes a different test set from the one the models are
+    scored on, which silently breaks the head-to-head comparison the baselines exist for.
+
+    `evaluate.robustness_sweep` already fixed this for its own subset; this is the same
+    fix, applied where it was missed.
+    """
+    n = len(dataset)
+    if limit is None or limit >= n:
+        return list(range(n))
+    g = torch.Generator().manual_seed(seed)
+    return torch.randperm(n, generator=g)[:limit].tolist()
 
 
 # =============================================================
@@ -104,9 +131,9 @@ def hog_features(dataset, size=64, limit=None, force_numpy=False):
     desc = None if force_numpy else _cv2_hog()
     backend = "cv2.HOGDescriptor" if desc is not None else "numpy"
 
-    n = len(dataset) if limit is None else min(limit, len(dataset))
+    idx = subsample_indices(dataset, limit)
     X, y = [], []
-    for i in tqdm(range(n), desc=f"HOG ({backend})", leave=False):
+    for i in tqdm(idx, desc=f"HOG ({backend})", leave=False):
         img, label = dataset[i]
         t = img.detach().float()
         if t.shape[0] == 1:
@@ -208,42 +235,36 @@ def baseline_resnet18(task, train_ds, val_ds, test_ds, classes, device,
             {"epochs": epochs, "pretrained": True})
 
 
-def baseline_ear(test_ds, classes, threshold=None, calibrate_ratio=0.75,
-                 data_root="data", limit=None):
+def collect_ears(ds, limit=None, desc="EAR"):
     """
-    EAR threshold as a single-frame drowsiness classifier -- no training whatsoever.
+    Run MediaPipe over a dataset and return (ears, labels, undetected).
 
-    Needs MediaPipe to recover landmarks from each test image. Images that MediaPipe
-    cannot find a face in are counted as failures and reported separately rather than
-    quietly dropped: a detector that only works on easy frames is not a fair comparison.
+    `ears[i]` is None where no face was found. Split out from baseline_ear because the
+    MediaPipe pass is the expensive part and a threshold sweep needs to reuse one pass
+    rather than re-detect per candidate threshold -- see experiments/ear_threshold.py.
 
-    Only the SINGLE-FRAME threshold is scored here. PERCLOS is a temporal measure and
-    the test frames are unordered, so it cannot be evaluated on this split -- see
-    UPGRADE.md 4.3.
+    Raises RuntimeError if MediaPipe is unavailable, so callers can report the reason.
     """
     try:
         from face_detector import FaceDetector
     except Exception as e:
-        return None, None, {"skipped": f"face_detector unavailable: {e}"}
+        raise RuntimeError(f"face_detector unavailable: {e}") from e
 
-    from perclos import DEFAULT_EAR_THRESHOLD, eye_aspect_ratio
+    from perclos import eye_aspect_ratio
 
     try:
         detector = FaceDetector()
     except Exception as e:
-        return None, None, {"skipped": f"MediaPipe unavailable: {e}"}
+        raise RuntimeError(f"MediaPipe unavailable: {e}") from e
 
-    drowsy_idx = classes.index("Drowsy") if "Drowsy" in classes else 0
-    non_idx = 1 - drowsy_idx if len(classes) == 2 else 1
-
-    n = len(test_ds) if limit is None else min(limit, len(test_ds))
+    idx = subsample_indices(ds, limit)
     ears, labels, undetected = [], [], 0
 
     mean = np.array([0.485, 0.456, 0.406])[:, None, None]
     std = np.array([0.229, 0.224, 0.225])[:, None, None]
 
-    for i in tqdm(range(n), desc="EAR", leave=False):
-        img, label = test_ds[i]
+    for i in tqdm(idx, desc=desc, leave=False):
+        img, label = ds[i]
         arr = img.detach().cpu().numpy()
         if arr.shape[0] == 1:
             rgb = np.repeat(arr, 3, axis=0) * 0.5 + 0.5
@@ -261,6 +282,45 @@ def baseline_ear(test_ds, classes, threshold=None, calibrate_ratio=0.75,
             ears.append(eye_aspect_ratio(lm, w, h))
         labels.append(int(label))
 
+    return ears, labels, undetected
+
+
+def ear_predictions(ears, classes, threshold):
+    """Threshold a list of EARs (None = no face) into class indices."""
+    drowsy_idx = classes.index("Drowsy") if "Drowsy" in classes else 0
+    non_idx = 1 - drowsy_idx if len(classes) == 2 else 1
+    # Undetected frames must still be scored. Predicting the majority class for them
+    # is the honest choice -- dropping them would flatter the baseline.
+    return np.array([drowsy_idx if (e is not None and e < threshold) else non_idx
+                     for e in ears])
+
+
+def baseline_ear(test_ds, classes, threshold=None, calibrate_ratio=0.75,
+                 data_root="data", limit=None):
+    """
+    EAR threshold as a single-frame drowsiness classifier -- no training whatsoever.
+
+    Needs MediaPipe to recover landmarks from each test image. Images that MediaPipe
+    cannot find a face in are counted as failures and reported separately rather than
+    quietly dropped: a detector that only works on easy frames is not a fair comparison.
+
+    Only the SINGLE-FRAME threshold is scored here. PERCLOS is a temporal measure and
+    the test frames are unordered, so it cannot be evaluated on this split -- see
+    UPGRADE.md 4.3.
+
+    `calibrate_ratio` stays at 0.75 and is deliberately NOT `perclos.DEFAULT_CLOSURE_RATIO`.
+    It multiplies a percentile taken over the whole split being scored, which is a pooled
+    quantity; the tracker's constant multiplies one person's own percentile. This path
+    exists to reproduce the self-calibrating row in UPGRADE.md 4.3 (0.5679), which is the
+    worst option there and the source of an earlier wrong conclusion. Changing the number
+    would silently change what that row means. See experiments/perclos_ratio.py.
+    """
+    try:
+        ears, labels, undetected = collect_ears(test_ds, limit=limit)
+    except RuntimeError as e:
+        return None, None, {"skipped": str(e)}
+
+    n = len(labels)
     valid = [e for e in ears if e is not None]
     if not valid:
         return None, None, {"skipped": "MediaPipe detected no faces in any test image",
@@ -271,14 +331,14 @@ def baseline_ear(test_ds, classes, threshold=None, calibrate_ratio=0.75,
         # all observed EARs stands in for "typical open eye" without peeking at labels.
         threshold = calibrate_ratio * float(np.percentile(valid, 75))
 
-    # Undetected frames must still be scored. Predicting the majority class for them
-    # is the honest choice -- dropping them would flatter the baseline.
-    y_pred = np.array([drowsy_idx if (e is not None and e < threshold) else non_idx
-                       for e in ears])
+    y_pred = ear_predictions(ears, classes, threshold)
     y_true = np.array(labels)
 
     return y_true, y_pred, {"threshold": float(threshold),
                             "undetected": undetected, "total": n,
+                            "split_size": len(test_ds),
+                            "sampled": "seeded random subset" if n < len(test_ds)
+                                       else "full split",
                             "detection_rate": (n - undetected) / max(n, 1)}
 
 
@@ -287,12 +347,30 @@ def baseline_ear(test_ds, classes, threshold=None, calibrate_ratio=0.75,
 # =============================================================
 
 def _save(args, classes, clean, results):
-    """Persist whatever has completed so far. Called after every baseline."""
+    """
+    Persist whatever has completed so far. Called after every baseline.
+
+    Merges into the existing file rather than replacing it. Re-running one baseline --
+    `--baseline ear` after a full run, say -- used to rewrite the file with that single
+    key and silently drop the other three, which then vanished from the report tables.
+    """
     os.makedirs(RESULTS_DIR, exist_ok=True)
-    out = os.path.join(RESULTS_DIR, f"{args.model}_baselines.json")
+    out = os.path.join(RESULTS_DIR, f"{args.tag or args.model}_baselines.json")
+
+    merged = {}
+    if os.path.exists(out):
+        try:
+            with open(out) as f:
+                prev = json.load(f)
+            if prev.get("task") == args.model:
+                merged = prev.get("baselines", {})
+        except (OSError, ValueError):
+            pass                       # unreadable or truncated: start clean
+    merged.update(results)
+
     with open(out, "w") as f:
         json.dump({"task": args.model, "classes": classes,
-                   "split_is_clean": clean, "baselines": results}, f, indent=2)
+                   "split_is_clean": clean, "baselines": merged}, f, indent=2)
     return out
 
 
@@ -306,6 +384,19 @@ def main():
                     help="Cap training images for the SVM (LinearSVC gets slow)")
     ap.add_argument("--ear_limit", type=int, default=3000,
                     help="Cap test images for the EAR baseline (MediaPipe is per-image)")
+    ap.add_argument("--ear_threshold", type=float, default=None,
+                    help="Fixed EAR threshold. Default: 0.21, the literature value, "
+                         "which experiments/ear_threshold.py measured to be within "
+                         "0.006 macro-F1 of this split's optimum.")
+    ap.add_argument("--ear_calibrate", action="store_true",
+                    help="Score the 0.75 x 75th-percentile variant instead. It "
+                         "calibrates on the very split it is scored on, which is the "
+                         "worst of the measured options (0.5679 macro-F1). Applying the "
+                         "same ratio to a percentile taken on VALIDATION is the best "
+                         "(0.6094) -- see experiments/ear_threshold.py.")
+    ap.add_argument("--tag", default=None,
+                    help="Output tag. Default: the model name. Use this to score a "
+                         "variant without overwriting the main baselines file.")
     ap.add_argument("--resnet_epochs", type=int, default=5)
     ap.add_argument("--force_numpy_hog", action="store_true")
     ap.add_argument("--workers", type=int, default=0)
@@ -343,8 +434,14 @@ def main():
                 if args.model != "fatigue":
                     print("  EAR baseline only applies to the fatigue task -- skipping")
                     continue
+                # None means "calibrate from this split", which is only wanted behind
+                # the explicit flag -- see --ear_calibrate.
+                thr = args.ear_threshold
+                if thr is None and not args.ear_calibrate:
+                    from perclos import DEFAULT_EAR_THRESHOLD
+                    thr = DEFAULT_EAR_THRESHOLD
                 yt, yp, info = baseline_ear(test_ds, classes, data_root=args.data_root,
-                                            limit=args.ear_limit)
+                                            limit=args.ear_limit, threshold=thr)
             else:
                 continue
         except Exception as e:                       # noqa: BLE001 - deliberate

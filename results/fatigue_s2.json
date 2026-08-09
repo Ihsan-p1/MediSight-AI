@@ -1,0 +1,35 @@
+{
+  "tag": "fatigue_s2",
+  "task": "fatigue",
+  "best_val_acc": 0.7965674696898126,
+  "test_acc": 0.663807627508041,
+  "num_classes": 2,
+  "classes": [
+    "Drowsy",
+    "Non Drowsy"
+  ],
+  "split_is_clean": true,
+  "train_class_counts": {
+    "Drowsy": 15320,
+    "Non Drowsy": 13593
+  },
+  "checkpoint": "checkpoints\\fatigue_s2_best.pth",
+  "config": {
+    "model": "fatigue",
+    "multitask": false,
+    "arch": "custom",
+    "epochs": 15,
+    "batch_size": 32,
+    "lr": 0.001,
+    "workers": 4,
+    "data_root": "data",
+    "seed": 2,
+    "tag": "fatigue_s2",
+    "no_aug": false,
+    "class_weights": false,
+    "no_pretrained": false,
+    "subsample": 1.0,
+    "dry_run": false
+  },
+  "device": "cuda"
+}

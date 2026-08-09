@@ -164,14 +164,25 @@ def stage_ablations(a, state):
     return ok
 
 
+# Class weighting is applied per task, not blanket, because it is only a win where
+# the imbalance is severe enough to pay for the precision it costs.
+#   emotion: measured at 15 epochs on the full set, weighting LOSES on every axis
+#            that matters -- accuracy .6344 -> .6098, macro-F1 .6014 -> .5675, and
+#            even disgust F1 .539 -> .446 (recall .47 -> .80 but precision .63 -> .31).
+#   fatigue: 3558/2971 is a 1.20:1 split, so weights would be near-identity anyway.
+#   pain:    42/27/9 is 4.7:1 on a 78-image test set. Kept on, but note that the
+#            split is too small to measure the trade-off the way emotion's was.
+CLASS_WEIGHTED = {"emotion": False, "fatigue": False, "pain": True}
+
+
 def stage_final(a, state):
     ok = True
     for task in a.tasks:
-        ok &= run(f"final_{task}",
-                  ["train.py", "--model", task, "--epochs", str(a.epochs),
-                   "--class_weights", "--workers", str(a.workers),
-                   "--data_root", a.data_root],
-                  state, a.force, allow_fail=True)
+        cmd = ["train.py", "--model", task, "--epochs", str(a.epochs),
+               "--workers", str(a.workers), "--data_root", a.data_root]
+        if CLASS_WEIGHTED.get(task):
+            cmd.append("--class_weights")
+        ok &= run(f"final_{task}", cmd, state, a.force, allow_fail=True)
     if a.multitask:
         ok &= run("final_multitask",
                   ["train.py", "--multitask", "--epochs", str(a.epochs),
@@ -261,6 +272,32 @@ def write_report(a):
                    f"| {g('ear') if task == 'fatigue' else 'n/a'} "
                    f"| {_cell(ours.get('test_acc'))} |")
     out.append("")
+
+    # The "Ours" column above is a single run. Whether any lead in it is a result or a
+    # lucky seed is not answerable from this table, so say so and point at the spread.
+    sv = _load("seed_variance.json")
+    if sv:
+        out += ["The `Ours` column is one seed. Across seeds:", "",
+                "| Task | Test accuracy | Macro-F1 | Shipped checkpoint |",
+                "|------|---------------|----------|--------------------|"]
+        for task in a.tasks:
+            s = sv.get(task)
+            if not s:
+                continue
+            shipped = ""
+            if "shipped_z" in s:
+                shipped = (f"{s['shipped_test_acc']:.4f} "
+                           f"({s['shipped_z']:+.2f} sd, seed {s['shipped_seed']})")
+            out.append(f"| {task} "
+                       f"| {s['test_acc']['mean']:.4f} +/- {s['test_acc']['std']:.4f} "
+                       f"| {s['macro_f1']['mean']:.4f} +/- {s['macro_f1']['std']:.4f} "
+                       f"| {shipped} |")
+        out += ["", "Run `python experiments/seed_variance.py` for the per-seed detail "
+                "and for which baseline leads fail to clear the spread.", ""]
+    else:
+        out += ["The `Ours` column is a single seed, so it cannot say whether a lead is "
+                "a result or a lucky draw. Run `python experiments/seed_variance.py` "
+                "after retraining at several seeds.", ""]
 
     # -- ablations
     out += ["## Ablations (emotion)", "",

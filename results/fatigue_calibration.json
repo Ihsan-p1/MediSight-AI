@@ -1,0 +1,233 @@
+{
+  "temperature": 2.081817150115967,
+  "ece_before": 0.15124787235720133,
+  "ece_after": 0.12431997386688731,
+  "ece_reduction": 0.026927898490314017,
+  "accuracy_before": 0.816510951141063,
+  "accuracy_after": 0.816510951141063,
+  "mean_confidence_before": 0.9656505584716797,
+  "mean_confidence_after": 0.9339371919631958,
+  "n_bins": 15,
+  "bins_before": [
+    {
+      "lo": 0.0,
+      "hi": 0.06666666666666667,
+      "count": 0,
+      "accuracy": null,
+      "confidence": null
+    },
+    {
+      "lo": 0.06666666666666667,
+      "hi": 0.13333333333333333,
+      "count": 0,
+      "accuracy": null,
+      "confidence": null
+    },
+    {
+      "lo": 0.13333333333333333,
+      "hi": 0.2,
+      "count": 0,
+      "accuracy": null,
+      "confidence": null
+    },
+    {
+      "lo": 0.2,
+      "hi": 0.26666666666666666,
+      "count": 0,
+      "accuracy": null,
+      "confidence": null
+    },
+    {
+      "lo": 0.26666666666666666,
+      "hi": 0.3333333333333333,
+      "count": 0,
+      "accuracy": null,
+      "confidence": null
+    },
+    {
+      "lo": 0.3333333333333333,
+      "hi": 0.4,
+      "count": 0,
+      "accuracy": null,
+      "confidence": null
+    },
+    {
+      "lo": 0.4,
+      "hi": 0.4666666666666667,
+      "count": 0,
+      "accuracy": null,
+      "confidence": null
+    },
+    {
+      "lo": 0.4666666666666667,
+      "hi": 0.5333333333333333,
+      "count": 49,
+      "accuracy": 0.40816326530612246,
+      "confidence": 0.518016154668769
+    },
+    {
+      "lo": 0.5333333333333333,
+      "hi": 0.6,
+      "count": 95,
+      "accuracy": 0.6210526315789474,
+      "confidence": 0.5673722223231666
+    },
+    {
+      "lo": 0.6,
+      "hi": 0.6666666666666666,
+      "count": 111,
+      "accuracy": 0.6486486486486487,
+      "confidence": 0.6325876959809312
+    },
+    {
+      "lo": 0.6666666666666666,
+      "hi": 0.7333333333333333,
+      "count": 110,
+      "accuracy": 0.6181818181818182,
+      "confidence": 0.6984896741130135
+    },
+    {
+      "lo": 0.7333333333333333,
+      "hi": 0.8,
+      "count": 110,
+      "accuracy": 0.6454545454545455,
+      "confidence": 0.7668067292733626
+    },
+    {
+      "lo": 0.8,
+      "hi": 0.8666666666666667,
+      "count": 131,
+      "accuracy": 0.6946564885496184,
+      "confidence": 0.834340833070624
+    },
+    {
+      "lo": 0.8666666666666667,
+      "hi": 0.9333333333333333,
+      "count": 223,
+      "accuracy": 0.695067264573991,
+      "confidence": 0.9042026633104401
+    },
+    {
+      "lo": 0.9333333333333333,
+      "hi": 1.0,
+      "count": 5700,
+      "accuracy": 0.8412280701754385,
+      "confidence": 0.9970374938584211
+    }
+  ],
+  "bins_after": [
+    {
+      "lo": 0.0,
+      "hi": 0.06666666666666667,
+      "count": 0,
+      "accuracy": null,
+      "confidence": null
+    },
+    {
+      "lo": 0.06666666666666667,
+      "hi": 0.13333333333333333,
+      "count": 0,
+      "accuracy": null,
+      "confidence": null
+    },
+    {
+      "lo": 0.13333333333333333,
+      "hi": 0.2,
+      "count": 0,
+      "accuracy": null,
+      "confidence": null
+    },
+    {
+      "lo": 0.2,
+      "hi": 0.26666666666666666,
+      "count": 0,
+      "accuracy": null,
+      "confidence": null
+    },
+    {
+      "lo": 0.26666666666666666,
+      "hi": 0.3333333333333333,
+      "count": 0,
+      "accuracy": null,
+      "confidence": null
+    },
+    {
+      "lo": 0.3333333333333333,
+      "hi": 0.4,
+      "count": 0,
+      "accuracy": null,
+      "confidence": null
+    },
+    {
+      "lo": 0.4,
+      "hi": 0.4666666666666667,
+      "count": 0,
+      "accuracy": null,
+      "confidence": null
+    },
+    {
+      "lo": 0.4666666666666667,
+      "hi": 0.5333333333333333,
+      "count": 104,
+      "accuracy": 0.47115384615384615,
+      "confidence": 0.5176780527600875
+    },
+    {
+      "lo": 0.5333333333333333,
+      "hi": 0.6,
+      "count": 212,
+      "accuracy": 0.6745283018867925,
+      "confidence": 0.5683749776403859
+    },
+    {
+      "lo": 0.6,
+      "hi": 0.6666666666666666,
+      "count": 174,
+      "accuracy": 0.6264367816091954,
+      "confidence": 0.6330352511214113
+    },
+    {
+      "lo": 0.6666666666666666,
+      "hi": 0.7333333333333333,
+      "count": 178,
+      "accuracy": 0.6797752808988764,
+      "confidence": 0.7003560156634684
+    },
+    {
+      "lo": 0.7333333333333333,
+      "hi": 0.8,
+      "count": 223,
+      "accuracy": 0.7085201793721974,
+      "confidence": 0.7657044650193288
+    },
+    {
+      "lo": 0.8,
+      "hi": 0.8666666666666667,
+      "count": 258,
+      "accuracy": 0.7829457364341085,
+      "confidence": 0.8351608792016673
+    },
+    {
+      "lo": 0.8666666666666667,
+      "hi": 0.9333333333333333,
+      "count": 326,
+      "accuracy": 0.8343558282208589,
+      "confidence": 0.9029675354621162
+    },
+    {
+      "lo": 0.9333333333333333,
+      "hi": 1.0,
+      "count": 5054,
+      "accuracy": 0.8462603878116344,
+      "confidence": 0.9908863402398905
+    }
+  ],
+  "tag": "fatigue",
+  "task": "fatigue",
+  "classes": [
+    "Drowsy",
+    "Non Drowsy"
+  ],
+  "checkpoint": "checkpoints\\fatigue_best.pth",
+  "split_is_clean": true
+}

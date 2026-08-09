@@ -1,0 +1,35 @@
+{
+  "tag": "multitask",
+  "task": "multitask",
+  "best_val_mean_acc": 0.7089888015726467,
+  "test_acc_per_task": {
+    "emotion": 0.5752298690443021,
+    "fatigue": 0.5081942104457038,
+    "pain": 0.9871794871794872
+  },
+  "params": 2717324,
+  "split_is_clean": {
+    "emotion": true,
+    "fatigue": true,
+    "pain": true
+  },
+  "checkpoint": "checkpoints\\multitask_best.pth",
+  "config": {
+    "model": null,
+    "multitask": true,
+    "arch": "custom",
+    "epochs": 15,
+    "batch_size": 32,
+    "lr": 0.001,
+    "workers": 4,
+    "data_root": "data",
+    "seed": 42,
+    "tag": null,
+    "no_aug": false,
+    "class_weights": false,
+    "no_pretrained": false,
+    "subsample": 1.0,
+    "dry_run": false
+  },
+  "device": "cuda"
+}

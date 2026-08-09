@@ -153,8 +153,11 @@ def main():
     parser.add_argument('--no-perclos', action='store_true',
                        help='Disable the EAR/PERCLOS drowsiness signal')
     parser.add_argument('--ear-threshold', type=float, default=None,
-                       help='Fixed EAR closure threshold. Omit to auto-calibrate to '
-                            'the individual, which is almost always what you want.')
+                       help='Fixed EAR closure threshold. Omit to auto-calibrate to the '
+                            'individual, which is the measured-better path: 0.7604 '
+                            'macro-F1 on four held-out DDD drivers against 0.6094 for the '
+                            'best global threshold (REPORT.md 3.1a). Pass 0.21 for the '
+                            'literature constant if calibration is impractical.')
     parser.add_argument('--perclos-window', type=float, default=30.0,
                        help='PERCLOS window in seconds (default: 30)')
 

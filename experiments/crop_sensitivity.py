@@ -21,9 +21,12 @@ effective crop tightness.
   padding > 0  -> replicate-pad the border, then resize back  (looser crop, zoom out)
   padding < 0  -> centre-crop, then resize back               (tighter crop, zoom in)
 
-That produces a sensitivity curve. Two things come out of it:
-  1. how steeply accuracy falls off with crop mismatch -- i.e. whether this matters at all
-  2. which padding value sits at the peak, which is the one to use in get_face_roi
+That produces a sensitivity curve. One thing comes out of it, and one thing does not:
+  1. how steeply accuracy falls off with crop mismatch -- i.e. whether this matters at
+     all, and whether it matters symmetrically. It does matter, and it is not symmetric.
+  2. NOT the right padding. The peak lands at 0 because 0 is the only point that does no
+     resampling, so the curve locates the simulation's fixed point rather than the crop
+     tightness the models were trained on. See the caveat below and REPORT.md 4.5.
 
 Caveat worth stating: replicate padding is not the same as revealing real image content
 that lies outside the crop. It approximates the *geometry* of a looser crop (the face
@@ -117,13 +120,18 @@ def plot(rows, out_path, current=0.10, title=""):
     ax.plot(xs, ys, "o-", linewidth=2)
     ax.axvline(current, color="crimson", linestyle="--", linewidth=1.2,
                label=f"current get_face_roi padding = {current:g}")
+    # Marked as an artifact, not a recommendation. The peak sits at 0 because 0 is the
+    # only point where no resampling happens; the simulation cannot reveal image content
+    # outside the crop, so it cannot locate a real optimum. A plain "best" line here
+    # would be read as "use this padding" by anyone who saw the figure without the text.
     ax.axvline(best["padding"], color="seagreen", linestyle=":", linewidth=1.5,
-               label=f"best = {best['padding']:+g} ({best['accuracy']:.4f})")
+               label=f"peak = {best['padding']:+g} ({best['accuracy']:.4f}) "
+                     f"-- artifact of the simulation, not a recommendation")
     ax.set_xlabel("effective crop padding  (negative = tighter, positive = looser)")
     ax.set_ylabel("test accuracy")
     ax.grid(alpha=.3)
-    ax.legend()
-    ax.set_title(title or "Crop-padding sensitivity")
+    ax.legend(fontsize=8)
+    ax.set_title(title or "Crop-padding sensitivity (slope is the result; peak is not)")
     fig.tight_layout()
     fig.savefig(out_path, dpi=120)
     plt.close(fig)
@@ -155,7 +163,12 @@ def main():
     _, _, test_ds, classes, clean = build_datasets(args.model, args.data_root,
                                                    augment=False)
     if args.limit:
-        test_ds = torch.utils.data.Subset(test_ds, range(min(args.limit, len(test_ds))))
+        # Seeded random, not range(): ImageFolder sorts by class and the subject-disjoint
+        # split hands out whole subjects, so a contiguous head is one subject with a
+        # skewed class balance. Same trap as baselines.subsample_indices, which this is.
+        from baselines import subsample_indices                     # noqa: E402
+        test_ds = torch.utils.data.Subset(test_ds,
+                                          subsample_indices(test_ds, args.limit))
 
     model = load_model(args.model, ckpt, device, args.arch)
     paddings = [float(p) for p in args.paddings.split(",")]

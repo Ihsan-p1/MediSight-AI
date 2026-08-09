@@ -217,7 +217,11 @@ def train_single(args, device):
     logger.plot()
 
     if os.path.exists(save_path):
-        model.load_state_dict(torch.load(save_path, map_location=device))
+        # weights_only=True: torch.load unpickles, and unpickling a checkpoint executes
+        # whatever the file tells it to. Everything saved here is a plain state_dict, so
+        # restricting the loader costs nothing. See medisight_ai._load_model.
+        model.load_state_dict(torch.load(save_path, map_location=device,
+                                         weights_only=True))
     test_acc = evaluate_split(model, test_loader, device)
     print(f"Test accuracy: {test_acc:.4f}")
 
@@ -296,7 +300,11 @@ def train_multitask(args, device):
 
     logger.plot()
     if os.path.exists(save_path):
-        model.load_state_dict(torch.load(save_path, map_location=device))
+        # weights_only=True: torch.load unpickles, and unpickling a checkpoint executes
+        # whatever the file tells it to. Everything saved here is a plain state_dict, so
+        # restricting the loader costs nothing. See medisight_ai._load_model.
+        model.load_state_dict(torch.load(save_path, map_location=device,
+                                         weights_only=True))
     test_accs = {t: evaluate_split(model, dl, device, task=t)
                  for t, dl in test_loaders.items()}
     print("Test: " + " ".join(f"{t}={a:.4f}" for t, a in test_accs.items()))

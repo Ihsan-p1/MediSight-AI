@@ -31,12 +31,21 @@ logs/
 output/
 *.log
 
-# Run artifacts. The intermediate JSON/CSV is regenerable and churns on every run --
-# the numbers that matter get pasted into UPGRADE.md and REPORT.md. Figures and the
-# generated tables ARE kept: they are the evidence behind those numbers.
-results/*.json
+# Run artifacts. Per-epoch CSV and the sweep's own bookkeeping churn on every run and
+# are regenerable, so they stay out. The result JSON does NOT stay out: this project's
+# whole argument is that numbers must be checkable, and a reader who cannot open the
+# file behind a table has to take the table on trust -- which is the posture the audit
+# was written against. Figures and generated tables are kept for the same reason.
 results/*.csv
-!results/ABLATIONS.md
+results/sweep_state.json
+
+# Raw EAR arrays for ~13k frames. Regenerable in ~5 min and large enough to dominate
+# the diff of every rerun, unlike the summary alongside them.
+results/ear_threshold_raw.json
+
+# --dry_run artifacts: 1 epoch on 2% of the data. They prove the plumbing runs and
+# nothing else, so committing them alongside real results invites misreading.
+results/*dryrun*
 
 # System
 Thumbs.db

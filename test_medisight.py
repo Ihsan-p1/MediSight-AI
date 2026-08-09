@@ -21,6 +21,7 @@ silent when broken:
     no accuracy.
 """
 
+import argparse
 import os
 import shutil
 import sys
@@ -201,7 +202,8 @@ class TestPerclos(unittest.TestCase):
             t.update(0.40, timestamp=i / 30.0)     # a wide-eyed person
         self.assertTrue(t.is_calibrated)
         self.assertAlmostEqual(t.baseline_ear, 0.40, places=3)
-        self.assertAlmostEqual(t.threshold, 0.75 * 0.40, places=3)
+        from perclos import DEFAULT_CLOSURE_RATIO
+        self.assertAlmostEqual(t.threshold, DEFAULT_CLOSURE_RATIO * 0.40, places=3)
 
     def test_calibration_is_robust_to_blinks(self):
         """A couple of blinks during calibration must not drag the baseline down."""
@@ -258,6 +260,169 @@ class TestPerclos(unittest.TestCase):
         from perclos import classify_frame
         self.assertEqual(classify_frame(0.05, 0.21), "Drowsy")
         self.assertEqual(classify_frame(0.33, 0.21), "Non Drowsy")
+
+    def test_closure_ratio_default_is_the_per_person_measurement(self):
+        """
+        The default must be the per-person ratio fitted against the OPEN-EYE percentile
+        this class estimates (0.9148, from the DDD validation drivers). Two other numbers
+        are wrong here and both have shipped: 0.75, a global threshold divided by a POOLED
+        percentile, which scored 0.6013 macro-F1 on the test drivers against 0.6094 for not
+        calibrating at all; and 0.9455, the same per-person fit taken against an all-frame
+        percentile, which sets thresholds ~3 % high and scores 0.7310 against 0.7604.
+        See experiments/perclos_ratio.py and UPGRADE.md 4.3.
+        """
+        from perclos import DEFAULT_CLOSURE_RATIO, PerclosTracker
+        self.assertAlmostEqual(DEFAULT_CLOSURE_RATIO, 0.9148, places=4)
+        self.assertEqual(PerclosTracker().closure_ratio, DEFAULT_CLOSURE_RATIO)
+
+    def test_closure_ratio_matches_the_measured_open_eye_fit(self):
+        """
+        The shipped constant and the measurement must not drift apart, and the measurement
+        must be the one whose denominator matches `_maybe_calibrate`. That method takes the
+        75th percentile of whatever the calibration window contained, and the demo tells
+        the user to keep their eyes open for it, so the fit has to use an open-eye
+        percentile too. Fitting against all frames gives 0.9455 -- recorded in the same
+        file, and deliberately not what ships.
+        """
+        import json
+        import os
+        from perclos import DEFAULT_CLOSURE_RATIO
+        if not os.path.exists("results/perclos_ratio.json"):
+            self.skipTest("results/perclos_ratio.json not present -- run the experiment")
+        m = json.load(open("results/perclos_ratio.json"))
+        self.assertEqual(m["open_eye_class"], "Non Drowsy")
+        self.assertAlmostEqual(m["fitted_ratio"], DEFAULT_CLOSURE_RATIO, places=4)
+        self.assertNotAlmostEqual(m["fitted_ratio_all_frames"], DEFAULT_CLOSURE_RATIO,
+                                  places=3)
+        # Every driver's open-eye percentile is above their all-frame one, so every
+        # open-eye ratio is below its all-frame twin. If this ever flipped, the two
+        # denominators would have been swapped somewhere.
+        for split in m["per_subject"].values():
+            for s, r in split.items():
+                self.assertGreater(r["p75_open"], r["p75_all"], msg=f"driver {s}")
+                self.assertLess(r["own_ratio"], r["own_ratio_all_frames"], msg=f"driver {s}")
+
+
+class TestPooledVersusPerPersonRatio(unittest.TestCase):
+    """
+    Why `perclos_ratio.py` exists, on synthetic data where the answer is known.
+
+    Two people whose EAR distributions differ only by a scale factor have the SAME
+    per-person ratio -- it is scale-invariant by construction -- which is what makes it a
+    sensible thing to hardcode. One shared threshold cannot serve both, which is what
+    makes per-person calibration worth doing.
+    """
+
+    CLASSES = ["Drowsy", "Non Drowsy"]
+
+    def _person(self, rng, scale, n=400):
+        """Half open eyes, half closed, at `scale` times a reference person's EAR."""
+        open_ = rng.normal(0.30 * scale, 0.03 * scale, n // 2)
+        closed = rng.normal(0.18 * scale, 0.03 * scale, n // 2)
+        ears = list(closed) + list(open_)
+        labels = [0] * (n // 2) + [1] * (n // 2)      # 0 = Drowsy, matching CLASSES
+        return ears, labels
+
+    def test_the_ratio_is_scale_invariant_but_the_threshold_is_not(self):
+        import numpy as np
+        from experiments.perclos_ratio import own_optimum, p75
+
+        rng = np.random.default_rng(0)
+        a_ears, a_labels = self._person(rng, 1.0)
+        b_ears, b_labels = self._person(rng, 1.5)
+
+        a_opt = own_optimum(a_ears, a_labels, self.CLASSES)[0]
+        b_opt = own_optimum(b_ears, b_labels, self.CLASSES)[0]
+        # B is A stretched by 1.5, so their best thresholds differ by about that much...
+        self.assertAlmostEqual(b_opt / a_opt, 1.5, delta=0.15)
+        # ...while their ratios agree. That is what makes the ratio, and only the ratio,
+        # worth hardcoding.
+        self.assertAlmostEqual(a_opt / p75(a_ears), b_opt / p75(b_ears), delta=0.05)
+
+    def test_one_shared_threshold_scores_worse_than_two_personal_ones(self):
+        """The gain per-person calibration is after, isolated from any real data."""
+        import numpy as np
+        from experiments.perclos_ratio import own_optimum, p75, pooled_scores
+
+        rng = np.random.default_rng(0)
+        a_ears, a_labels = self._person(rng, 1.0)
+        b_ears, b_labels = self._person(rng, 1.5)
+
+        personal = pooled_scores(
+            [(a_ears, a_labels, own_optimum(a_ears, a_labels, self.CLASSES)[0]),
+             (b_ears, b_labels, own_optimum(b_ears, b_labels, self.CLASSES)[0])],
+            self.CLASSES)[0]
+        shared_best = own_optimum(a_ears + b_ears, a_labels + b_labels, self.CLASSES)[1]
+        self.assertGreater(personal, shared_best + 0.05)
+
+    def test_pooled_quotient_is_not_the_per_person_ratio(self):
+        """
+        On the real DDD splits these two numbers are 0.7285 / 0.8502 (pooled, and not even
+        stable between splits) against 0.933 per person on the same all-frame denominator.
+        They are different quantities and the first was used to justify the second for most
+        of this project's life. The comparison uses `own_ratio_all_frames`, not the shipped
+        `own_ratio`, because the pooled quotient's denominator is over all frames -- the
+        point here is the numerator, and it should not be confounded with the denominator
+        correction that `test_closure_ratio_matches_the_measured_open_eye_fit` covers.
+
+        The gap is on the numerator: the pooled 75th percentile (0.2860 on validation) is
+        close to the mean of the four drivers' own (0.2739), but the single best shared
+        threshold (0.2083) sits well below the mean of their own optima (0.2592), because
+        one threshold has to trade a wide-eyed driver's recall against a narrow-eyed
+        driver's precision. This test pins the published numbers so the two cannot be
+        conflated again.
+        """
+        import json
+        import os
+        for path in ("results/ear_threshold.json", "results/perclos_ratio.json"):
+            if not os.path.exists(path):
+                self.skipTest(f"{path} not present -- run the experiment first")
+        pooled = json.load(open("results/ear_threshold.json"))
+        per_person = json.load(open("results/perclos_ratio.json"))
+
+        self.assertIn("implied_pooled_ratio_val", pooled)
+        self.assertIn("implied_pooled_ratio_test", pooled)
+        ratios = [r["own_ratio_all_frames"] for split in per_person["per_subject"].values()
+                  for r in split.values()]
+        self.assertTrue(ratios, "no per-subject ratios recorded")
+        mean_ratio = sum(ratios) / len(ratios)
+
+        v, t = pooled["implied_pooled_ratio_val"], pooled["implied_pooled_ratio_test"]
+        # It is not a constant: the same quotient on the two splits disagrees by ~17 %,
+        # which is on its own enough to disqualify quoting either as "the ratio".
+        self.assertGreater(abs(t - v) / min(t, v), 0.10)
+        for name, value in (("val", v), ("test", t)):
+            self.assertLess(value, mean_ratio,
+                            msg=f"the pooled quotient on {name} is being reported as if "
+                                "it were the per-person ratio; different quantities")
+        self.assertAlmostEqual(per_person["current_default"], 0.9148, places=4)
+
+    def test_pooling_groups_matches_scoring_them_together(self):
+        """`pooled_scores` must build ONE confusion matrix, not average per-group scores."""
+        import numpy as np
+        from experiments.perclos_ratio import pooled_scores
+
+        rng = np.random.default_rng(1)
+        a_ears, a_labels = self._person(rng, 1.0)
+        b_ears, b_labels = self._person(rng, 1.0)
+        together = pooled_scores([(a_ears + b_ears, a_labels + b_labels, 0.24)],
+                                 self.CLASSES)
+        split = pooled_scores([(a_ears, a_labels, 0.24), (b_ears, b_labels, 0.24)],
+                              self.CLASSES)
+        self.assertEqual(together, split)
+
+    def test_subject_groups_rejects_a_partial_ear_pass(self):
+        """
+        A capped EAR pass silently paired with full-split paths would mislabel every
+        frame. That is C0h's failure mode; it has to be an error, not a shrug.
+        """
+        from experiments.perclos_ratio import subject_groups
+
+        class FakeFolder:
+            samples = [(f"A{i:04d}.png", 0) for i in range(10)]
+
+        with self.assertRaises(RuntimeError):
+            subject_groups(FakeFolder(), [0.3] * 4, [0] * 4)
 
 
 # =============================================================
@@ -677,6 +842,87 @@ class TestBaselines(FixtureCase):
         self.assertEqual(len(set(y_pred.tolist())), 1)
         self.assertEqual(len(y_true), len(te))
         self.assertIn(info["majority_class"], classes)
+
+    def test_brightness_is_equally_strong_across_tasks(self):
+        """
+        Brightness must be a multiply in PIXEL space, not a shift in normalised space.
+        The old `x + (f-1)*2.0` dimmed emotion by 0.30 of the range and fatigue by 0.135,
+        because their stds differ, so the robustness table compared perturbations 2.2x
+        apart in strength under one label.
+        """
+        from evaluate import _brightness, _norm_stats
+
+        for task in ("emotion", "fatigue"):
+            mean, std = _norm_stats(task)
+            pixels = torch.full((len(mean), 4, 4), 0.5)
+            x = (pixels - mean) / std
+            back = _brightness(0.7, mean, std)(x) * std + mean
+            self.assertAlmostEqual(float(back.flatten()[0]), 0.35, places=5)
+
+    def test_baseline_subsample_is_random_and_seed_stable(self):
+        """
+        Guards the sampling bug that made the EAR and HOG baselines score a different
+        test set from the models. ImageFolder sorts by class and the split hands out
+        whole subjects, so a contiguous head is one subject with a skewed class balance.
+        """
+        from baselines import subsample_indices
+
+        class FakeDS:
+            def __len__(self):
+                return 1000
+
+        ds = FakeDS()
+        idx = subsample_indices(ds, 100)
+        self.assertEqual(len(idx), 100)
+        self.assertNotEqual(idx, list(range(100)))
+        self.assertEqual(len(set(idx)), 100)
+        self.assertEqual(idx, subsample_indices(ds, 100))       # seeded, reproducible
+
+        # A head slice of a class-sorted set is single-class; a random one is not.
+        labels = [0] * 500 + [1] * 500
+        drawn = [labels[i] for i in idx]
+        self.assertGreater(min(drawn.count(0), drawn.count(1)), 30)
+
+        # No cap, or a cap above the split size, must score everything.
+        self.assertEqual(subsample_indices(ds, None), list(range(1000)))
+        self.assertEqual(subsample_indices(ds, 5000), list(range(1000)))
+
+    def test_ear_predictions_score_undetected_faces_as_majority(self):
+        """
+        Frames MediaPipe found no face in must still be scored, and must not be scored
+        as Drowsy -- dropping them or defaulting them to the positive class both flatter
+        the baseline. Class order is read from `classes`, not assumed.
+        """
+        from baselines import ear_predictions
+        classes = ["Drowsy", "Non Drowsy"]
+        pred = ear_predictions([0.10, 0.30, None], classes, threshold=0.21)
+        self.assertEqual(pred.tolist(), [0, 1, 1])
+
+        flipped = ["Non Drowsy", "Drowsy"]
+        pred = ear_predictions([0.10, 0.30, None], flipped, threshold=0.21)
+        self.assertEqual(pred.tolist(), [1, 0, 0])
+
+    def test_saving_one_baseline_keeps_the_others(self):
+        """
+        `--baseline ear` after a full run used to rewrite the file with that single key
+        and silently drop majority / hog_svm / resnet18 from the report tables.
+        """
+        import json
+        import baselines as B
+
+        tmp = tempfile.mkdtemp()
+        old_dir = B.RESULTS_DIR
+        B.RESULTS_DIR = tmp
+        try:
+            args = argparse.Namespace(model="fatigue", tag=None)
+            B._save(args, ["Drowsy", "Non Drowsy"], True, {"majority": {"accuracy": 0.5}})
+            path = B._save(args, ["Drowsy", "Non Drowsy"], True, {"ear": {"accuracy": 0.6}})
+            with open(path) as f:
+                saved = json.load(f)
+            self.assertEqual(sorted(saved["baselines"]), ["ear", "majority"])
+        finally:
+            B.RESULTS_DIR = old_dir
+            shutil.rmtree(tmp, ignore_errors=True)
 
 
 # =============================================================

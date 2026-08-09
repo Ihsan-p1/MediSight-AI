@@ -1,0 +1,37 @@
+{
+  "tag": "pain",
+  "task": "pain",
+  "best_val_acc": 0.9871794871794872,
+  "test_acc": 0.9102564102564102,
+  "num_classes": 3,
+  "classes": [
+    "disgust",
+    "sadness",
+    "surprise"
+  ],
+  "split_is_clean": true,
+  "train_class_counts": {
+    "disgust": 120,
+    "sadness": 63,
+    "surprise": 171
+  },
+  "checkpoint": "checkpoints\\pain_best.pth",
+  "config": {
+    "model": "pain",
+    "multitask": false,
+    "arch": "custom",
+    "epochs": 15,
+    "batch_size": 32,
+    "lr": 0.001,
+    "workers": 4,
+    "data_root": "data",
+    "seed": 42,
+    "tag": null,
+    "no_aug": false,
+    "class_weights": true,
+    "no_pretrained": false,
+    "subsample": 1.0,
+    "dry_run": false
+  },
+  "device": "cuda"
+}

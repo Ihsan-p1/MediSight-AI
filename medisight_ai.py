@@ -115,10 +115,23 @@ class MediSightAI:
         checkpoint_path = os.path.join(checkpoint_dir, f"{name}_best.pth")
         
         if os.path.exists(checkpoint_path):
-            model.load_state_dict(torch.load(checkpoint_path, map_location=self.device))
-            print(f"  ✓ Loaded {name} model from {checkpoint_path}")
+            # weights_only=True is a security control, not a tidiness one. torch.load
+            # unpickles by default, and unpickling runs arbitrary code from the file --
+            # so a .pth dropped into checkpoints/ is executable input. README points
+            # users at a Google Drive folder for the old checkpoints, which makes this
+            # path reachable with a file the user did not build. Everything this project
+            # saves is a plain state_dict, so the restricted loader loses nothing.
+            #
+            # Note the default flipped to True in torch 2.6, but requirements.txt allows
+            # torch >= 2.2, where it is still False. Passing it explicitly is what makes
+            # the guarantee hold on every supported version.
+            model.load_state_dict(torch.load(checkpoint_path, map_location=self.device,
+                                             weights_only=True))
+            # ASCII only: Windows consoles default to cp1252, and a tick mark here
+            # raised UnicodeEncodeError the moment output was piped to a file.
+            print(f"  [ok] Loaded {name} model from {checkpoint_path}")
         else:
-            print(f"  ⚠ Warning: {checkpoint_path} not found, using untrained model")
+            print(f"  [!!] Warning: {checkpoint_path} not found, using untrained model")
         
         model = model.to(self.device)
         model.eval()

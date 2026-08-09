@@ -44,9 +44,23 @@ import numpy as np
 LEFT_EYE_EAR_IDX = [362, 385, 387, 263, 373, 380]
 RIGHT_EYE_EAR_IDX = [33, 160, 158, 133, 153, 144]
 
-# Literature default. Only used when calibration is explicitly disabled -- see
-# PerclosTracker for why a fixed threshold is a bad default.
+# Literature default. On DDD it scores 0.5993 macro-F1, against 0.6094 for the best
+# global alternative and 0.6294 for that split's uncheatable optimum -- so it is a
+# reasonable fallback and not the best available. Used when calibration is disabled, and
+# as the provisional value until calibration completes. See PerclosTracker.
 DEFAULT_EAR_THRESHOLD = 0.21
+
+# Per-person closure ratio: threshold = ratio x that person's own 75th-percentile EAR,
+# where that percentile is taken over the OPEN-EYE calibration window this class collects.
+# Measured, not chosen. Mean over the four DDD VALIDATION drivers of (own optimum / own
+# open-eye p75); the four test drivers are held out of the fit and score 0.7604 macro-F1
+# with it, against 0.6094 for the best global threshold. The 0.75 this replaced came from
+# dividing a global threshold by a POOLED percentile, which is a different quantity, and
+# scored 0.6013 -- no better than not calibrating. Fitting against an all-frame percentile
+# instead gives 0.9455, which is the right idea measured against a denominator this class
+# never sees; multiplied by an open-eye baseline it sets thresholds ~3 % high and gives
+# back 0.0294 of the gain. See PerclosTracker and experiments/perclos_ratio.py.
+DEFAULT_CLOSURE_RATIO = 0.9148
 
 
 def _ear_from_points(pts):
@@ -109,8 +123,73 @@ class PerclosTracker:
     The baseline uses the 75th percentile rather than the mean, so a blink or two
     during calibration does not drag it down.
 
-    The fixed-threshold variant is still evaluated in the report (UPGRADE.md 4.3) so
-    this choice is defended with a number rather than an assertion.
+    What the measurement said about closure_ratio
+    ---------------------------------------------
+    The default was 0.75 for most of this project's life, and 0.75 was wrong here.
+
+    It came from a POOLED fit: `experiments/ear_threshold.py` divides the best global
+    threshold by the 75th percentile of the whole validation pool, giving 0.2083 / 0.2860
+    = 0.7285, which looked like confirmation. It is not, and the quotient is not even
+    stable -- the same division on the test split gives 0.8502.
+
+    The two quantities come apart on the numerator, and the four validation drivers show
+    where. Their own 75th percentiles average 0.2739 against the pool's 0.2860, so the
+    denominator transfers within 4 %. Their own best thresholds average 0.2592 against the
+    single best shared threshold's 0.2083, a 20 % gap: one threshold serving four people
+    has to trade a wide-eyed driver's recall against a narrow-eyed driver's precision, and
+    the compromise lands well below what any of them would pick alone. Dividing that
+    compromise by a percentile produces a number that describes neither.
+
+    `experiments/perclos_ratio.py` measures the per-person quantity directly: for each
+    held-out driver, that driver's own best threshold divided by that driver's own 75th
+    percentile -- taken over OPEN-EYE frames, because that is what the calibration window
+    below collects. Across all eight val+test drivers it lands at 0.902 (sd 0.050, range
+    0.794-0.950) -- tight enough to be worth calling a constant, and nowhere near 0.75.
+
+    Scored on the four test drivers, pooled over 6529 frames (macro-F1):
+
+        0.5993   global, literature 0.21
+        0.6013   per-person 0.75 x own open-eye p75   <- what this class used to ship
+        0.6094   global, 0.75 x p75 of the validation POOL
+        0.7310   per-person 0.9455 x own open-eye p75 <- ratio fitted on all frames
+        0.7604   per-person 0.9148 x own open-eye p75 <- fitted on the val drivers only
+        0.7801   per-person oracle, each driver's own optimum (upper bound)
+
+    So the shipped calibration bought nothing -- 0.6013 against 0.6094 for not calibrating
+    at all -- while the design was never the problem: with the right ratio, per-person
+    calibration gains 0.1510 macro-F1 over the best global threshold and closes 88 % of
+    the gap to the oracle. Round numbers are what got this wrong the first time.
+
+    The two per-person 0.9x rows differ only in which percentile the ratio was fitted
+    against. 0.9455 comes from dividing by all of a driver's frames, closed eyes included,
+    which drags the denominator down and the ratio up; multiplied by the open-eye baseline
+    this class actually measures, it sets every threshold about 3 % high, over-flags Drowsy
+    and gives back 0.0294 of the gain. The default is 0.9148, fitted against the same
+    open-eye percentile the tracker estimates, over the four VALIDATION drivers only.
+
+    One caveat on the constant itself: driver C's own curve is bimodal and weakly
+    identified -- it peaks at macro-F1 0.5263, and its accuracy argmax sits at 0.3100
+    (ratio 0.802) against its macro-F1 argmax of 0.3710 (ratio 0.9502). C's contribution
+    to the mean therefore depends on which objective is maximised, so the sd 0.0288 across
+    four drivers is a lower bound on the uncertainty here, not the whole of it.
+
+    Three earlier versions of this comment were wrong -- first that the formula loses to a
+    fixed threshold (measured with `baseline_ear` self-calibrating on the split it scored),
+    then that 0.75 was confirmed (the pooled/per-person mix-up above), then 0.9455 (the
+    right idea against a denominator this class never sees). The first two traced to an EAR
+    baseline that sampled `range(3000)` of a class-and-subject-sorted split and so measured
+    one driver; see `baselines.subsample_indices`.
+
+    What is still unmeasured
+    ------------------------
+    This class estimates the percentile from `calibration_frames` (60) frames, not the
+    ~200-2000 open-eye frames per driver that measurement had. Resampling 60 random
+    open-eye frames per driver costs almost nothing -- 0.7605 +/- 0.0039, worst of 400
+    draws 0.7488, still far above every global row. But a real window is 60 CONSECUTIVE and
+    consecutive frames are correlated: a window that opens mid-yawn stays unlucky for its
+    whole length, which random resampling cannot reproduce. That residual needs a temporal
+    recording per individual, which no split in this project provides. Press C to
+    recalibrate when a session starts badly.
 
     Note on the window: PERCLOS is only meaningful over ordered frames with real
     timestamps. It is a live-video measure, not something that can be computed over a
@@ -120,7 +199,7 @@ class PerclosTracker:
 
     def __init__(self,
                  window_seconds=30.0,
-                 closure_ratio=0.75,
+                 closure_ratio=DEFAULT_CLOSURE_RATIO,
                  calibration_frames=60,
                  fixed_threshold=None,
                  drowsy_perclos=0.15,

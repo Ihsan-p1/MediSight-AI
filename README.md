@@ -2,12 +2,12 @@
 
 Real-time multi-modal facial analysis: emotion, drowsiness, and a pain proxy, from a webcam.
 
-> **Status: under reconstruction.** Every accuracy figure in this README is `_pending_`.
-> The previously published numbers (65.91 % emotion, 99.97 % fatigue, 100 % pain) were produced
-> with a **leaked test split** — `random_split` over video frames put near-duplicate frames of the
-> same person in both train and test — so they measured memorisation, not generalisation. They
-> have been removed rather than restated. `UPGRADE.md` tracks what is being fixed, what has been
-> verified, and which numbers are still outstanding.
+> **Status: rebuilt and re-measured.** The previously published numbers (65.91 % emotion,
+> 99.97 % fatigue, 100 % pain) were produced with a **leaked test split** — `random_split` over
+> video frames put near-duplicate frames of the same person in both train and test — so they
+> measured memorisation, not generalisation. On clean subject-disjoint splits the same models
+> score **0.6328 emotion, 0.6995 fatigue, 0.8974 pain** (mean of 4 seeds). `REPORT.md` explains
+> what broke and how it was found; `UPGRADE.md` tracks what remains.
 
 ---
 
@@ -21,19 +21,29 @@ Real-time multi-modal facial analysis: emotion, drowsiness, and a pain proxy, fr
 | **Drowsiness (temporal)** | **EAR + PERCLOS — no training data** | face mesh | continuous |
 | Multi-task *(optional)* | `MultiTaskNet` — one shared encoder, three heads | 224×224 RGB | 7 / 2 / 3 |
 
-The EAR/PERCLOS track is the one to look at. Fatigue is inherently temporal — a frame of someone
-mid-blink is identical to a frame of someone falling asleep — and a per-frame classifier cannot
-represent that distinction. PERCLOS measures the fraction of a 30-second window with the eyes
-closed, which is what the transportation-safety literature actually uses, and it needs no training
-data at all.
+The EAR/PERCLOS track is the one to look at, and it is the one that won. Fatigue is inherently
+temporal — a frame of someone mid-blink is identical to a frame of someone falling asleep — and a
+per-frame classifier cannot represent that distinction. PERCLOS measures the fraction of a 30-second
+window with the eyes closed, which is what the transportation-safety literature actually uses, and it
+needs no training data at all. On the DDD test split its single-frame component, calibrated per
+person, scores **0.7604** macro-F1 against `DrowsinessNet`'s 0.6895 ± 0.0845 — the CNN is the
+weaker of the two.
 
 ---
 
 ## Setup
 
+**Use a virtualenv.** This is not boilerplate advice — installing into a Python that already has
+a recent tensorflow will break face detection, and it breaks it at *inference* time rather than at
+import, which is the worst way for it to fail. See [Dependency constraints](#dependency-constraints)
+below.
+
 ```bash
 git clone https://github.com/Ihsan-p1/MediSight-AI.git
 cd MediSight-AI
+
+python -m venv .venv
+.venv\Scripts\activate        # Windows;  source .venv/bin/activate on Linux/macOS
 
 # CPU
 pip install -r requirements.txt
@@ -49,12 +59,44 @@ Run the tests. They need no dataset, no GPU and no checkpoints:
 python test_medisight.py
 ```
 
+Then check that face detection actually works, because the tests deliberately do not depend on it:
+
+```bash
+python -c "from face_detector import FaceDetector; FaceDetector(); print('mediapipe OK')"
+```
+
+### Dependency constraints
+
+Two pins in `requirements.txt` are load-bearing and easy to break by accident:
+
+- **`mediapipe>=0.10,<0.10.30`.** `face_detector.py` uses the legacy `mp.solutions` API, which was
+  removed somewhere between 0.10.21 and 0.10.35. An earlier comment in this repo claimed the
+  removal happened in 1.0; that was wrong, and upgrading past 0.10.30 breaks face detection
+  outright.
+- **`protobuf>=4.25,<5`.** mediapipe 0.10.x calls `MessageFactory.GetPrototype`, removed in
+  protobuf 5.0. With protobuf ≥ 5 the module imports fine and then throws
+  `AttributeError: 'SymbolDatabase' object has no attribute 'GetPrototype'` the first time a face
+  is detected.
+
+**These two conflict with tensorflow ≥ 2.20 in the same interpreter.** mediapipe imports tensorflow
+at import time, and tensorflow 2.20+ ships protobuf 6.31 gencode that refuses to load under a 4.x
+runtime. There is no protobuf version that satisfies both, so a global Python shared with a recent
+tensorflow cannot run this project's face detection at all — hence the virtualenv. Installing
+anything that pulls protobuf forward (`kaggle`, for one) into that env will reintroduce the break.
+
 ### Trained models
 
 Checkpoints are not in git. The previously published ones are **not recommended** — they were
 trained on the leaked split and their reported accuracy is not real. Retrain with `run_sweep.py`
 (below), or download the old ones for reference only:
 <https://drive.google.com/drive/folders/16frUJr765xFHeoHF9Zv8LZpxz71M1frU> → `checkpoints/`.
+
+> **A `.pth` file is executable input.** `torch.load` unpickles, and unpickling runs whatever code
+> the file contains — so dropping a checkpoint from any download into `checkpoints/` is equivalent
+> to running a script from that source. Every load site in this repo passes `weights_only=True`,
+> which restricts the loader to tensors and refuses pickled code. That default only became
+> automatic in torch 2.6 and `requirements.txt` allows 2.2, so it is passed explicitly rather than
+> relied on. If you add a load site, pass it there too.
 
 ---
 
@@ -64,6 +106,19 @@ trained on the leaked split and their reported accuracy is not real. Retrain wit
 python download_datasets.py      # needs ~/.kaggle/kaggle.json
 python preprocess_data.py
 ```
+
+`kaggle` is already in `requirements.txt`, so there is no separate install step.
+
+`download_datasets.py` uses the Kaggle **Python API**, not the `kaggle` console script: pip's
+launcher `.exe` hardcodes the interpreter it was installed against, so a `kaggle` installed under a
+different Python fails with `Unable to create process`. Importing the package always runs in the
+active interpreter.
+
+> **Check protobuf after any install that touches it.** kaggle 1.7.4.5 coexists fine with
+> protobuf 4.25.9 — verified in this repo's venv — so the earlier blanket warning here was too
+> strong. But some versions of it do pull protobuf forward, and past 5 face detection breaks by the
+> mechanism under [Dependency constraints](#dependency-constraints). `pip show protobuf` after
+> installing; re-pin with `pip install "protobuf>=4.25,<5"` if it moved.
 
 Then **validate the pipeline before training anything**:
 
@@ -75,7 +130,8 @@ python train.py --model fatigue --dry_run
 Look for this line:
 
 ```
-Subject-disjoint split: 37 subjects -> 25 train / 6 val / 6 test
+Subject-disjoint split: 28 subjects -> 20 train / 4 val / 4 test (28913/6351/6529 images)   # DDD
+Subject-disjoint split: 98 subjects -> 68 train / 15 val / 15 test (354/78/78 images)       # CK+
 ```
 
 If you instead see a `WARNING: parsed only N distinct subject ids` banner, `subject_of()` in
@@ -113,6 +169,9 @@ python evaluate.py --model emotion --robustness   # per-class metrics, confusion
 python baselines.py --model fatigue               # majority / HOG+SVM / ResNet18 / EAR
 python calibrate.py --model emotion               # temperature scaling, ECE, reliability diagram
 python experiments/crop_sensitivity.py            # is padding=0.1 right?
+python experiments/ear_threshold.py               # fit one global EAR threshold on val, score on test
+python experiments/perclos_ratio.py               # fit the per-person closure ratio on val drivers
+python experiments/benchmark_fps.py               # end-to-end throughput, per stage
 ```
 
 ---
@@ -132,9 +191,14 @@ python demo.py --ear-threshold 0.21 # fixed EAR threshold instead of auto-calibr
 | D | Toggle EAR + PERCLOS |
 | C | Recalibrate EAR baseline (keep eyes open, then press) |
 
-On startup the tracker spends ~60 frames learning your personal open-eye EAR baseline. Baseline
-EAR varies a lot between people — eye shape, glasses, camera angle — so a hardcoded threshold is
-wrong for somebody by construction. Press **C** if you change seat, lighting or glasses.
+On startup the tracker spends ~60 frames learning your personal EAR baseline, then thresholds at
+`DEFAULT_CLOSURE_RATIO × baseline`. This is not a nicety: across eight held-out DDD drivers the best
+threshold spans 0.186–0.371, so a hardcoded value is wrong for somebody by construction, while the
+*ratio* is stable at 0.902 ± 0.050. Calibrating with it scores 0.7604 macro-F1 against 0.6094 for
+the best single global threshold. Keeping your eyes open during those 60 frames is part of the
+measurement, not a courtesy — the ratio is fitted against an open-eye percentile, and a window
+containing blinks lowers the baseline and the threshold with it. Press **C** if you change seat,
+lighting or glasses.
 
 ---
 
@@ -159,25 +223,68 @@ prediction ran on channel-swapped input the models had never seen in training. F
 
 ## Results
 
-All `_pending_`. Filled in from `results/ABLATIONS.md` once Stage 3 has run. See `UPGRADE.md` for
-the full set of tables and their current state.
+Test accuracy on clean splits. Full tables, per-class metrics and the reasoning are in
+`REPORT.md` §4; regenerate with `python run_sweep.py && python experiments/seed_variance.py`.
 
-| Task | Majority | HOG+SVM | ResNet18 | EAR | Ours |
-|------|----------|---------|----------|-----|------|
-| Emotion (FER2013) | _pending_ | _pending_ | _pending_ | n/a | _pending_ |
-| Fatigue (DDD) | _pending_ | _pending_ | _pending_ | _pending_ | _pending_ |
-| Pain (CK+ proxy) | _pending_ | _pending_ | _pending_ | n/a | _pending_ |
+| Task | Majority | HOG+SVM | ResNet18 | EAR (global) | EAR (per-person) | Ours |
+|------|----------|---------|----------|--------------|------------------|------|
+| Emotion (FER2013) | 0.2471 | 0.3709 | 0.5841 | n/a | n/a | **0.6344** |
+| Fatigue (DDD) | 0.5450 | 0.4357 | 0.5290 | 0.6151 | 0.7628 | **0.8165** |
+| Pain (CK+ proxy) | 0.5385 | **0.9872** | 0.8974 | n/a | n/a | 0.9103 |
 
-One number **is** measured, because it needs no data: `MultiTaskNet` uses **2.72 M parameters**
-against **5.89 M** for the three separate models, a 54 % reduction, with one forward pass instead
-of three. Whether that costs accuracy is exactly what the ablation is for. Reproduce with
-`python models.py`.
+The "Ours" column is the shipped checkpoint (seed 42). It is **not** the number to quote, because
+retraining at seeds 1–3 shows how much of it is luck:
+
+| Task | Test accuracy (4 seeds) | Macro-F1 (4 seeds) | Test set | 95 % CI on accuracy | Shipped |
+|------|-------------------------|--------------------|----------|---------------------|---------|
+| Emotion | 0.6328 ± 0.0027 | 0.5953 ± 0.0093 | 7178 | ±0.0111 | 0.6344 (+0.62 sd) |
+| Fatigue | 0.6995 ± 0.0807 | 0.6895 ± 0.0845 | 6529 | ±0.0111 | 0.8165 (+1.45 sd) |
+| Pain | 0.8974 ± 0.0377 | 0.8255 ± 0.0329 | **78** | **±0.0683** | 0.9103 (+0.34 sd) |
+
+Seed spread and the confidence interval measure different things and neither replaces the other:
+the first says how much the number moves if you retrain, the second how much it moves if you had
+drawn a different test set of that size. For emotion and pain the interval is the wider of the two,
+so **test-set size is the limiting uncertainty**, not seed choice.
+
+Three results worth stating plainly rather than burying:
+
+- **HOG + LinearSVC beats the pain CNN** by 15 macro-F1 points — well outside the seed spread.
+  With 354 training images, a 2000s-era descriptor is simply the better tool.
+- **The drowsiness CNN loses to a per-person EAR threshold.** Macro-F1 0.6895 ± 0.0845 against
+  **0.7604** for one line of eye-aspect-ratio geometry with no training at all — 0.84 sd the wrong
+  way, and the two accuracy intervals do not overlap (0.6882–0.7105 against 0.7523–0.7729). It does
+  lead every *global* EAR threshold, by 1.07 sd over the literature 0.21 and 0.95 sd over the best
+  transferred formula, so the verdict turns entirely on whether the baseline is allowed to
+  calibrate per person — which `perclos.py` already does at runtime. A MobileNetV2 trained on
+  28 913 images from 20 drivers is beaten by a single constant fitted on four.
+- **The fatigue model's score swings 18 accuracy points across seeds**, and its validation accuracy
+  does not predict its test accuracy. It is memorising drivers, not learning drowsiness. Use the
+  PERCLOS track for that signal.
+
+`MultiTaskNet` uses **2.72 M parameters** against **5.89 M** for the three separate models, a 54 %
+reduction with one forward pass instead of three (`python models.py`). It costs accuracy on two of
+three tasks (emotion −0.0592, fatigue −0.3083, pain +0.0769), so the separate models stay the
+default.
 
 ### Benchmarks
 
-Previously published as ~50 FPS on an RTX 3050. Not re-measured since the pipeline changed
-(PERCLOS adds a face-mesh pass; the BGR fix adds one `cvtColor` on a small crop). Treat as
-`_pending_`.
+Re-measured with `python experiments/benchmark_fps.py`. 1280×720 frames, RTX 3050 6 GB Laptop,
+200 iterations on a cached frame so the number is pipeline cost rather than camera cost.
+
+| Configuration | FPS | mean ms | p95 ms |
+|---------------|-----|---------|--------|
+| Full pipeline (3 models + face mesh + PERCLOS) | **15.3** | 65.4 | 79.1 |
+| 3 models, no PERCLOS | 18.2 | 55.1 | 70.5 |
+| Emotion only | 36.6 | 27.4 | 31.4 |
+| Face detection only | 51.2 | 19.6 | 21.7 |
+
+The previously published "~50 FPS" matches the **detection-only** row. It was never the full
+pipeline. Running all three models costs 36 ms on top of detection — `DrowsinessNet` (MobileNetV2
+at 224×224) is most of it — and the face mesh adds another 10 ms.
+
+15 FPS is fine for the drowsiness signal, which integrates over a 30-second PERCLOS window, and
+visibly choppy for a live demo. Drop `--no-pain` or run `--no-perclos` if you want smoothness over
+completeness. A 30 FPS webcam is not the bottleneck here; the models are.
 
 ---
 
@@ -190,10 +297,45 @@ Previously published as ~50 FPS on an RTX 3050. Not re-measured since the pipeli
   Inferring race or gender from face images to audit fairness would add a second, worse classifier
   and launder its errors as findings, so it is not done. Robustness to brightness / contrast /
   rotation / blur is reported instead, and it is not a substitute. See `UPGRADE.md` §5.
-- **FER2013 labels are noisy** — inter-annotator agreement is roughly 65 %, which is why ~66 %
-  accuracy is close to the practical ceiling.
-- **Crop padding (`0.1`) is unvalidated** against training-time crop tightness.
-  `experiments/crop_sensitivity.py` exists to settle it; it has not been run on real data yet.
+- **FER2013 labels are noisy** — inter-annotator agreement is roughly 65 %, which is why the
+  measured 0.6328 is close to the practical ceiling. FER2013 also ships **no subject identifiers**,
+  so unlike DDD and CK+ its split cannot be verified subject-disjoint in either direction; the runs
+  use the official train/test partition and say so.
+- **The drowsiness model does not generalise across people.** 0.0807 standard deviation over four
+  seeds, 98.9 % training accuracy by epoch one, and −0.2070 accuracy under identical dimming that
+  costs emotion −0.0140 — which is
+  exactly the night-driving case it would be deployed in.
+- **Crop padding (`0.1`) is validated only directionally.** The sweep shows mismatch is costly and
+  that cropping too tight costs about twice as much as too loose (1.309 vs 0.641 per unit), but the
+  experiment cannot name the correct value. See `REPORT.md` §4.5.
+- **No global EAR threshold suits everybody, and per-person calibration shipped with the wrong
+  constant.** Each of the eight held-out drivers has a different best threshold — 0.186 to 0.371,
+  a factor of two — so the best global choice (0.2145, 0.6094 macro-F1) is a compromise nobody
+  wants. What *is* stable across drivers is the ratio of that threshold to the driver's own
+  open-eye 75th-percentile EAR: 0.902, sd 0.050. `perclos.py` used 0.75 there, taken from a pooled
+  fit that measures a different quantity, and at 0.6013 it **bought nothing** over the 0.6094 of not
+  calibrating at all. With the ratio fitted on the validation drivers (0.9148) and applied to the
+  four held-out test drivers, per-person calibration reaches **0.7604** — +0.1510 over the best
+  global threshold, and 88 % of the way to a per-driver oracle. The denominator matters as much as
+  the ratio: fitting against *all* of a driver's frames rather than their open-eye ones gives 0.9455,
+  which multiplied by the open-eye baseline the tracker measures sets thresholds ~3 % high and gives
+  back 0.0294 of that gain. See `REPORT.md` §3.1.
+- **The global comparison between EAR variants is a small effect, not a verdict on the formula.**
+  `0.75 × p75` (0.6094) edging out the literature 0.21 (0.5993) is +0.0097 per test driver
+  (sd 0.0040); four subjects cannot take a sign test below p = 0.0625, the ordering flips on the
+  validation drivers, and every candidate sits on the same rising slope so the largest wins by
+  arithmetic. See `REPORT.md` §4.3.
+- **The runtime calibration path is only partly measured.** `perclos.py` estimates the percentile
+  from ~60 frames rather than ~900; resampling 60 random open-eye frames per driver costs almost
+  nothing (0.7605 ± 0.0039), but a real window is 60 *consecutive* frames, and that correlation needs
+  a temporal recording per individual, which no split here provides. One of the four validation
+  drivers is also weakly identified — C's curve is bimodal, and its ratio is 0.9502 or 0.802
+  depending on whether macro-F1 or accuracy is maximised — so the sd 0.0288 on the fitted constant
+  is a lower bound.
+- **An earlier version of this file reported the opposite**, from an EAR baseline that sampled the
+  first 3000 images of a class-and-subject-sorted split — one driver, not four. Fixed in
+  `baselines.subsample_indices`, with a test. The bug is worth naming because it is the same
+  category as the leaked split this project was rebuilt to remove.
 
 ## File structure
 
@@ -211,9 +353,21 @@ baselines.py                    majority / HOG+SVM / ResNet18 / EAR
 calibrate.py                    temperature scaling, ECE, reliability diagrams
 run_sweep.py                    the whole Stage 3 batch, resumable
 experiments/crop_sensitivity.py crop-tightness sweep
-test_medisight.py               61 tests, no dataset required
+experiments/seed_variance.py    mean +/- std across seeds, flags leads inside the spread
+experiments/ear_threshold.py    fits one global EAR threshold on val, scores it on test
+experiments/perclos_ratio.py    per-person closure ratio: fit on val drivers, score on test
+experiments/benchmark_fps.py    end-to-end throughput with a per-stage breakdown
+test_medisight.py               78 tests, no dataset required
 ```
 
 ## License
 
-Educational and research use.
+**MIT** — see [`LICENSE`](LICENSE). Use, modify and redistribute freely, keeping the copyright
+notice; no warranty.
+
+That covers the **code in this repository only**. The datasets are not redistributed here and carry
+their own terms — FER2013, DDD and CK+ are each obtained from their own source under their own
+licence, and CK+ in particular is released for **non-commercial research use** and requires
+registration. `download_datasets.py` fetches them through the Kaggle API on your account, so those
+terms are between you and the dataset owner. No trained checkpoint in this repo is covered by MIT
+either, for the same reason: a model carries the licence of the data it was trained on.

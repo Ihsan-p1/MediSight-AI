@@ -1,0 +1,93 @@
+{
+  "tag": "pain",
+  "task": "pain",
+  "split": "test",
+  "checkpoint": "checkpoints\\pain_best.pth",
+  "classes": [
+    "disgust",
+    "sadness",
+    "surprise"
+  ],
+  "split_is_clean": true,
+  "confusion_matrix": [
+    [
+      23,
+      4,
+      0
+    ],
+    [
+      0,
+      6,
+      3
+    ],
+    [
+      0,
+      0,
+      42
+    ]
+  ],
+  "per_class": {
+    "disgust": {
+      "precision": 1.0,
+      "recall": 0.8518518518518519,
+      "f1": 0.92,
+      "support": 27
+    },
+    "sadness": {
+      "precision": 0.6,
+      "recall": 0.6666666666666666,
+      "f1": 0.631578947368421,
+      "support": 9
+    },
+    "surprise": {
+      "precision": 0.9333333333333333,
+      "recall": 1.0,
+      "f1": 0.9655172413793104,
+      "support": 42
+    }
+  },
+  "macro": {
+    "precision": 0.8444444444444444,
+    "recall": 0.8395061728395062,
+    "f1": 0.8390320629159106
+  },
+  "weighted": {
+    "precision": 0.9179487179487179,
+    "recall": 0.9102564102564102,
+    "f1": 0.9112299315929081
+  },
+  "accuracy": 0.9102564102564102,
+  "robustness": {
+    "clean": 0.9102563858032227,
+    "perturbed": {
+      "brightness x0.7": {
+        "acc": 0.8589743375778198,
+        "delta": -0.05128204822540283
+      },
+      "brightness x1.3": {
+        "acc": 0.8846153616905212,
+        "delta": -0.025641024112701416
+      },
+      "contrast x0.7": {
+        "acc": 0.9230769276618958,
+        "delta": 0.012820541858673096
+      },
+      "contrast x1.3": {
+        "acc": 0.9358974099159241,
+        "delta": 0.025641024112701416
+      },
+      "rotation -15deg": {
+        "acc": 0.8589743375778198,
+        "delta": -0.05128204822540283
+      },
+      "rotation +15deg": {
+        "acc": 0.7435897588729858,
+        "delta": -0.16666662693023682
+      },
+      "blur sigma=1.5": {
+        "acc": 0.8333333134651184,
+        "delta": -0.07692307233810425
+      }
+    }
+  }
+}

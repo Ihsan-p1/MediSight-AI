@@ -47,7 +47,8 @@ def load_model(task, checkpoint, device, arch="custom", multitask=False):
         cls, n = MODEL_FOR[task]
         model = cls(num_classes=n) if task != "fatigue" else cls(num_classes=n,
                                                                  pretrained=False)
-    state = torch.load(checkpoint, map_location=device)
+    # weights_only=True -- see medisight_ai._load_model for why this is not optional.
+    state = torch.load(checkpoint, map_location=device, weights_only=True)
     model.load_state_dict(state)
     return model.to(device).eval()
 
@@ -202,9 +203,31 @@ class Perturbation:
         return self.fn(x)
 
 
-def _brightness(f):
-    # Tensors are normalized; a shift in normalized space is a brightness shift.
-    return lambda x: x + (f - 1.0) * 2.0
+def _norm_stats(task):
+    """(mean, std) the task's transform normalised with, as broadcastable tensors."""
+    from dataset_loader import IMAGENET_MEAN, IMAGENET_STD
+    if task in ("fatigue", "multitask"):
+        m, s = IMAGENET_MEAN, IMAGENET_STD
+    else:
+        m, s = [0.5], [0.5]
+    return (torch.tensor(m).view(-1, 1, 1), torch.tensor(s).view(-1, 1, 1))
+
+
+def _brightness(f, mean, std):
+    """
+    Multiply pixel intensity by `f`, expressed in normalised space.
+
+    The previous version was `x + (f - 1) * 2.0` -- an additive shift in NORMALISED
+    space, which is not a fixed brightness change because each task normalises with a
+    different std. At f=0.7 it dimmed emotion and pain by 0.30 of the pixel range
+    (std 0.5) but fatigue by only 0.135 (std ~0.225), so the robustness table compared
+    perturbations 2.2x apart in strength and labelled them both "x0.7".
+
+    Denormalise, scale, renormalise:  x*std + mean -> f*(x*std + mean) -> back.
+    Algebraically x*f + mean*(f-1)/std, which is one multiply and one add per element.
+    """
+    shift = mean * (f - 1.0) / std
+    return lambda x: x * f + shift
 
 
 def _contrast(f):
@@ -222,10 +245,13 @@ def _blur(sigma):
     return lambda x: gaussian_blur(x.unsqueeze(0), [k, k], [sigma, sigma]).squeeze(0)
 
 
-def default_perturbations():
+def default_perturbations(task=None):
+    # Brightness needs the task's normalisation constants to mean the same thing across
+    # tasks; the others are already scale-free in normalised space.
+    mean, std = _norm_stats(task)
     return [
-        Perturbation("brightness x0.7", _brightness(0.7)),
-        Perturbation("brightness x1.3", _brightness(1.3)),
+        Perturbation("brightness x0.7", _brightness(0.7, mean, std)),
+        Perturbation("brightness x1.3", _brightness(1.3, mean, std)),
         Perturbation("contrast x0.7", _contrast(0.7)),
         Perturbation("contrast x1.3", _contrast(1.3)),
         Perturbation("rotation -15deg", _rotate(-15)),
@@ -247,8 +273,15 @@ class PerturbedDataset(torch.utils.data.Dataset):
 
 
 @torch.no_grad()
-def robustness_sweep(model, dataset, device, task=None, limit=None):
-    """Accuracy under each perturbation, as a delta from clean accuracy."""
+def robustness_sweep(model, dataset, device, task=None, limit=None, norm_task=None):
+    """
+    Accuracy under each perturbation, as a delta from clean accuracy.
+
+    `task` selects the head on a multitask model. `norm_task` says which normalisation
+    the dataset's transform used, and they are not the same thing: a multitask model
+    evaluated on its emotion head still reads ImageNet-normalised 224x224 input. Only
+    the brightness perturbation depends on it.
+    """
     if limit and limit < len(dataset):
         # Must be a random subset, not range(limit): ImageFolder sorts samples by
         # class, so a contiguous head is nearly single-class and every delta below
@@ -262,7 +295,7 @@ def robustness_sweep(model, dataset, device, task=None, limit=None):
     clean = float((logits.argmax(1) == labels).float().mean())
 
     out = {"clean": clean, "perturbed": {}}
-    for p in default_perturbations():
+    for p in default_perturbations(norm_task):
         pl, plabels = collect_logits(model, PerturbedDataset(dataset, p), device, task=task)
         acc = float((pl.argmax(1) == plabels).float().mean())
         out["perturbed"][p.name] = {"acc": acc, "delta": acc - clean}
@@ -292,8 +325,20 @@ def main():
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     tag = args.tag or (f"multitask_{args.model}" if args.multitask else args.model)
-    ckpt = args.checkpoint or os.path.join(
-        "checkpoints", f"{'multitask' if args.multitask else args.model}_best.pth")
+
+    # --tag must select the checkpoint too, not just name the output. It used to name
+    # only the output, so `--tag emotion_cw` scored emotion_best.pth and wrote the result
+    # to emotion_cw_eval.json -- a file that looks like a measurement of a run that was
+    # never evaluated. --multitask keeps priority because its tag is per-head while its
+    # checkpoint is not.
+    if args.checkpoint:
+        ckpt = args.checkpoint
+    elif args.multitask:
+        ckpt = os.path.join("checkpoints", "multitask_best.pth")
+    else:
+        ckpt = os.path.join("checkpoints", f"{tag}_best.pth")
+    if not os.path.exists(ckpt):
+        raise SystemExit(f"No checkpoint at {ckpt}. Train it first, or pass --checkpoint.")
 
     size = 224 if args.multitask else None
     train_ds, val_ds, test_ds, classes, clean_split = build_datasets(
@@ -332,8 +377,9 @@ def main():
 
     if args.robustness:
         print("Robustness sweep:")
-        payload["robustness"] = robustness_sweep(model, dataset, device, task=head,
-                                                 limit=args.robustness_limit)
+        payload["robustness"] = robustness_sweep(
+            model, dataset, device, task=head, limit=args.robustness_limit,
+            norm_task="multitask" if args.multitask else args.model)
 
     out = os.path.join(RESULTS_DIR, f"{tag}_eval.json")
     with open(out, "w") as f:

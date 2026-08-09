@@ -13,11 +13,13 @@ from typing import List, Tuple, Optional
 
 # Padding added around the detected face box before the crop is handed to a classifier.
 #
-# This is a GUESS and is flagged as such. Training crops come from ImageFolder
-# (pre-cropped, tight); inference crops come from here. If the two differ systematically
-# the models see a domain shift nobody measured. `experiments/crop_sensitivity.py`
-# produces the accuracy-vs-tightness curve that settles the right value; until that has
-# been run against real data, 0.1 stands only because it is what was here before.
+# This is a GUESS and remains one after being measured. Training crops come from
+# ImageFolder (pre-cropped, tight); inference crops come from here, and a systematic
+# difference is a domain shift nobody measured. `experiments/crop_sensitivity.py` has now
+# been run: it establishes that mismatch is costly and that cropping too tight costs
+# about twice as much as too loose (1.309 vs 0.641 per unit), but its peak is an artifact
+# of simulating a looser crop by replicate-padding rather than revealing real content, so
+# it cannot name the correct value. See REPORT.md 4.5. 0.1 stands as a documented choice.
 DEFAULT_FACE_PADDING = 0.1
 
 
@@ -31,8 +33,9 @@ class FaceDetector:
     - Bounding box extraction
     - ROI extraction for downstream tasks
 
-    Note: requires the legacy `mediapipe.solutions` API, which was removed in
-    mediapipe 1.0. requirements.txt pins mediapipe<1.0 accordingly.
+    Note: requires the legacy `mediapipe.solutions` API, which was removed somewhere
+    between 0.10.21 and 0.10.35 -- not in 1.0, as an earlier version of this note
+    claimed. requirements.txt pins `mediapipe>=0.10,<0.10.30` accordingly.
     """
     
     def __init__(self, 

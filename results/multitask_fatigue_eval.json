@@ -1,0 +1,46 @@
+{
+  "tag": "multitask_fatigue",
+  "task": "fatigue",
+  "split": "test",
+  "checkpoint": "checkpoints\\multitask_best.pth",
+  "classes": [
+    "Drowsy",
+    "Non Drowsy"
+  ],
+  "split_is_clean": true,
+  "confusion_matrix": [
+    [
+      2840,
+      718
+    ],
+    [
+      2493,
+      478
+    ]
+  ],
+  "per_class": {
+    "Drowsy": {
+      "precision": 0.5325332833302081,
+      "recall": 0.7982012366498032,
+      "f1": 0.6388482735350354,
+      "support": 3558
+    },
+    "Non Drowsy": {
+      "precision": 0.3996655518394649,
+      "recall": 0.16088858970043757,
+      "f1": 0.22942164626829856,
+      "support": 2971
+    }
+  },
+  "macro": {
+    "precision": 0.46609941758483653,
+    "recall": 0.4795449131751204,
+    "f1": 0.43413495990166695
+  },
+  "weighted": {
+    "precision": 0.47207225863132646,
+    "recall": 0.5081942104457038,
+    "f1": 0.45254003190393177
+  },
+  "accuracy": 0.5081942104457038
+}

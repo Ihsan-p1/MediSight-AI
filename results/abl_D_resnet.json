@@ -1,0 +1,46 @@
+{
+  "tag": "abl_D_resnet",
+  "task": "emotion",
+  "best_val_acc": 0.45245559038662486,
+  "test_acc": 0.4604346614655893,
+  "num_classes": 7,
+  "classes": [
+    "angry",
+    "disgust",
+    "fear",
+    "happy",
+    "neutral",
+    "sad",
+    "surprise"
+  ],
+  "split_is_clean": true,
+  "train_class_counts": {
+    "angry": 970,
+    "disgust": 97,
+    "fear": 993,
+    "happy": 1759,
+    "neutral": 1220,
+    "sad": 1125,
+    "surprise": 726
+  },
+  "checkpoint": "checkpoints\\abl_D_resnet_best.pth",
+  "config": {
+    "model": "emotion",
+    "multitask": false,
+    "arch": "resnet18",
+    "epochs": 8,
+    "batch_size": 32,
+    "lr": 0.001,
+    "workers": 4,
+    "data_root": "data",
+    "seed": 42,
+    "tag": "abl_D_resnet",
+    "no_aug": false,
+    "class_weights": true,
+    "no_pretrained": false,
+    "subsample": 0.3,
+    "dry_run": false
+  },
+  "device": "cuda",
+  "subsample_fraction": 0.3
+}

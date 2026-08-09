@@ -1,0 +1,60 @@
+{
+  "tag": "pain_s1",
+  "task": "pain",
+  "split": "test",
+  "checkpoint": "checkpoints/pain_s1_best.pth",
+  "classes": [
+    "disgust",
+    "sadness",
+    "surprise"
+  ],
+  "split_is_clean": true,
+  "confusion_matrix": [
+    [
+      27,
+      0,
+      0
+    ],
+    [
+      1,
+      5,
+      3
+    ],
+    [
+      3,
+      1,
+      38
+    ]
+  ],
+  "per_class": {
+    "disgust": {
+      "precision": 0.8709677419354839,
+      "recall": 1.0,
+      "f1": 0.9310344827586207,
+      "support": 27
+    },
+    "sadness": {
+      "precision": 0.8333333333333334,
+      "recall": 0.5555555555555556,
+      "f1": 0.6666666666666667,
+      "support": 9
+    },
+    "surprise": {
+      "precision": 0.926829268292683,
+      "recall": 0.9047619047619048,
+      "f1": 0.9156626506024096,
+      "support": 42
+    }
+  },
+  "macro": {
+    "precision": 0.8770434478538335,
+    "recall": 0.8201058201058201,
+    "f1": 0.8377879333425656
+  },
+  "weighted": {
+    "precision": 0.8967045935968044,
+    "recall": 0.8974358974358975,
+    "f1": 0.8922533635869738
+  },
+  "accuracy": 0.8974358974358975
+}

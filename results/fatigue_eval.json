@@ -1,0 +1,79 @@
+{
+  "tag": "fatigue",
+  "task": "fatigue",
+  "split": "test",
+  "checkpoint": "checkpoints\\fatigue_best.pth",
+  "classes": [
+    "Drowsy",
+    "Non Drowsy"
+  ],
+  "split_is_clean": true,
+  "confusion_matrix": [
+    [
+      3361,
+      197
+    ],
+    [
+      1001,
+      1970
+    ]
+  ],
+  "per_class": {
+    "Drowsy": {
+      "precision": 0.770518110958276,
+      "recall": 0.9446318156267566,
+      "f1": 0.8487373737373738,
+      "support": 3558
+    },
+    "Non Drowsy": {
+      "precision": 0.9090909090909091,
+      "recall": 0.6630764052507573,
+      "f1": 0.7668353444920202,
+      "support": 2971
+    }
+  },
+  "macro": {
+    "precision": 0.8398045100245926,
+    "recall": 0.8038541104387569,
+    "f1": 0.807786359114697
+  },
+  "weighted": {
+    "precision": 0.8335752074894527,
+    "recall": 0.816510951141063,
+    "f1": 0.8114681244054783
+  },
+  "accuracy": 0.816510951141063,
+  "robustness": {
+    "clean": 0.7944999933242798,
+    "perturbed": {
+      "brightness x0.7": {
+        "acc": 0.5874999761581421,
+        "delta": -0.2070000171661377
+      },
+      "brightness x1.3": {
+        "acc": 0.7260000109672546,
+        "delta": -0.06849998235702515
+      },
+      "contrast x0.7": {
+        "acc": 0.8345000147819519,
+        "delta": 0.04000002145767212
+      },
+      "contrast x1.3": {
+        "acc": 0.7360000014305115,
+        "delta": -0.05849999189376831
+      },
+      "rotation -15deg": {
+        "acc": 0.6449999809265137,
+        "delta": -0.1495000123977661
+      },
+      "rotation +15deg": {
+        "acc": 0.7745000123977661,
+        "delta": -0.019999980926513672
+      },
+      "blur sigma=1.5": {
+        "acc": 0.7289999723434448,
+        "delta": -0.06550002098083496
+      }
+    }
+  }
+}

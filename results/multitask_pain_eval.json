@@ -1,0 +1,60 @@
+{
+  "tag": "multitask_pain",
+  "task": "pain",
+  "split": "test",
+  "checkpoint": "checkpoints\\multitask_best.pth",
+  "classes": [
+    "disgust",
+    "sadness",
+    "surprise"
+  ],
+  "split_is_clean": true,
+  "confusion_matrix": [
+    [
+      27,
+      0,
+      0
+    ],
+    [
+      0,
+      9,
+      0
+    ],
+    [
+      1,
+      0,
+      41
+    ]
+  ],
+  "per_class": {
+    "disgust": {
+      "precision": 0.9642857142857143,
+      "recall": 1.0,
+      "f1": 0.9818181818181818,
+      "support": 27
+    },
+    "sadness": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "support": 9
+    },
+    "surprise": {
+      "precision": 1.0,
+      "recall": 0.9761904761904762,
+      "f1": 0.9879518072289156,
+      "support": 42
+    }
+  },
+  "macro": {
+    "precision": 0.9880952380952381,
+    "recall": 0.9920634920634921,
+    "f1": 0.9899233296823658
+  },
+  "weighted": {
+    "precision": 0.9876373626373626,
+    "recall": 0.9871794871794872,
+    "f1": 0.9872188052910943
+  },
+  "accuracy": 0.9871794871794872
+}

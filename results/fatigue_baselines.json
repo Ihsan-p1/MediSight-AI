@@ -1,0 +1,179 @@
+{
+  "task": "fatigue",
+  "classes": [
+    "Drowsy",
+    "Non Drowsy"
+  ],
+  "split_is_clean": true,
+  "baselines": {
+    "majority": {
+      "confusion_matrix": [
+        [
+          3558,
+          0
+        ],
+        [
+          2971,
+          0
+        ]
+      ],
+      "per_class": {
+        "Drowsy": {
+          "precision": 0.5449532853423189,
+          "recall": 1.0,
+          "f1": 0.7054624764548428,
+          "support": 3558
+        },
+        "Non Drowsy": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 2971
+        }
+      },
+      "macro": {
+        "precision": 0.27247664267115945,
+        "recall": 0.5,
+        "f1": 0.3527312382274214
+      },
+      "weighted": {
+        "precision": 0.2969740832053868,
+        "recall": 0.5449532853423189,
+        "f1": 0.3844440942297949
+      },
+      "accuracy": 0.5449532853423189,
+      "info": {
+        "majority_class": "Drowsy"
+      }
+    },
+    "hog_svm": {
+      "confusion_matrix": [
+        [
+          2290,
+          1268
+        ],
+        [
+          2416,
+          555
+        ]
+      ],
+      "per_class": {
+        "Drowsy": {
+          "precision": 0.486612834679133,
+          "recall": 0.643620011242271,
+          "f1": 0.5542110358180058,
+          "support": 3558
+        },
+        "Non Drowsy": {
+          "precision": 0.30444322545255076,
+          "recall": 0.18680578929653316,
+          "f1": 0.23153942428035046,
+          "support": 2971
+        }
+      },
+      "macro": {
+        "precision": 0.3955280300658419,
+        "recall": 0.41521290026940205,
+        "f1": 0.3928752300491781
+      },
+      "weighted": {
+        "precision": 0.40371715249010315,
+        "recall": 0.4357482003369582,
+        "f1": 0.4073803790744962
+      },
+      "accuracy": 0.4357482003369582,
+      "info": {
+        "hog_backend": "cv2.HOGDescriptor",
+        "feature_dim": 1764,
+        "train_images": 8000,
+        "fit_seconds": 109.4
+      }
+    },
+    "resnet18": {
+      "confusion_matrix": [
+        [
+          1460,
+          2098
+        ],
+        [
+          977,
+          1994
+        ]
+      ],
+      "per_class": {
+        "Drowsy": {
+          "precision": 0.599097250718096,
+          "recall": 0.41034288926363127,
+          "f1": 0.48707256046705594,
+          "support": 3558
+        },
+        "Non Drowsy": {
+          "precision": 0.48729227761485827,
+          "recall": 0.6711544934365533,
+          "f1": 0.5646325923828401,
+          "support": 2971
+        }
+      },
+      "macro": {
+        "precision": 0.5431947641664772,
+        "recall": 0.5407486913500923,
+        "f1": 0.525852576424948
+      },
+      "weighted": {
+        "precision": 0.5482207650250772,
+        "recall": 0.529024352887119,
+        "f1": 0.5223659981790785
+      },
+      "accuracy": 0.529024352887119,
+      "info": {
+        "epochs": 5,
+        "pretrained": true
+      }
+    },
+    "ear": {
+      "confusion_matrix": [
+        [
+          1360,
+          2198
+        ],
+        [
+          315,
+          2656
+        ]
+      ],
+      "per_class": {
+        "Drowsy": {
+          "precision": 0.8119402985074626,
+          "recall": 0.3822372119168072,
+          "f1": 0.5197783298299256,
+          "support": 3558
+        },
+        "Non Drowsy": {
+          "precision": 0.5471775854964978,
+          "recall": 0.8939750925614272,
+          "f1": 0.678849840255591,
+          "support": 2971
+        }
+      },
+      "macro": {
+        "precision": 0.6795589420019802,
+        "recall": 0.6381061522391172,
+        "f1": 0.5993140850427583
+      },
+      "weighted": {
+        "precision": 0.6914608957879685,
+        "recall": 0.6151018532700261,
+        "f1": 0.5921632980447598
+      },
+      "accuracy": 0.6151018532700261,
+      "info": {
+        "threshold": 0.21,
+        "undetected": 0,
+        "total": 6529,
+        "split_size": 6529,
+        "sampled": "full split",
+        "detection_rate": 1.0
+      }
+    }
+  }
+}
