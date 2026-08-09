@@ -151,6 +151,16 @@ def stage_ablations(a, state):
                    "--subsample", str(a.subsample), "--workers", str(a.workers),
                    "--data_root", a.data_root] + extra,
                   state, a.force, allow_fail=True)
+        # Accuracy alone cannot answer what the class-weighting row is for: the
+        # point of weighting is minority recall, and a model that never predicts
+        # disgust can still post a decent accuracy. Score each ablation per class.
+        ckpt = f"checkpoints/{tag}_best.pth"
+        arch = extra[extra.index("--arch") + 1] if "--arch" in extra else "custom"
+        ok &= run(f"eval_{tag}",
+                  ["evaluate.py", "--model", "emotion", "--checkpoint", ckpt,
+                   "--tag", tag, "--arch", arch, "--data_root", a.data_root,
+                   "--workers", str(a.workers)],
+                  state, a.force, allow_fail=True, depends_on=ckpt)
     return ok
 
 
@@ -302,9 +312,25 @@ def write_report(a):
     if cs:
         out += ["| Padding | Accuracy |", "|---------|----------|"]
         out += [f"| {r['padding']:+g} | {r['accuracy']:.4f} |" for r in cs["curve"]]
-        out += ["", f"Best: **{cs['best']['padding']:+g}**  "
-                    f"(current {cs['current_padding']:+g}, "
-                    f"delta {cs['delta_vs_current']:+.4f})", ""]
+        # Do not report the argmax as a recommendation. It sits at 0 by
+        # construction -- 0 means the test image is untouched, and FER2013 test
+        # crops already carry the tightness the model trained on. What transfers
+        # is the decay rate on each side, which says which way is cheaper to be
+        # wrong at inference time.
+        peak = max(r["accuracy"] for r in cs["curve"])
+        rate = {}
+        for side, sel in (("too tight", lambda p: p < 0), ("too loose", lambda p: p > 0)):
+            drops = [(peak - r["accuracy"]) / abs(r["padding"])
+                     for r in cs["curve"] if sel(r["padding"])]
+            if drops:
+                rate[side] = max(drops)
+        out += ["", "Accuracy lost per 1.0 of crop mismatch: "
+                    + ", ".join(f"**{k}** {v:.3f}" for k, v in rate.items()) + ".",
+                "", "The peak at +0 is an artifact of the method, not a "
+                    "recommendation: 0 means the test image is unmodified, and "
+                    "FER2013 crops already match training tightness. This curve "
+                    "does not name a `get_face_roi` padding -- it only says which "
+                    "direction of error is cheaper.", ""]
     else:
         out += ["_pending_", ""]
 
@@ -330,9 +356,20 @@ def write_report(a):
     for task in a.tasks:
         r = _load(f"{task}.json") or {}
         c = r.get("split_is_clean")
-        out.append(f"- **{task}**: " + ("subject-disjoint" if c is True else
-                                        "RANDOM SPLIT -- LEAKED" if c is False
-                                        else "_pending_"))
+        if c is None:
+            how = "_pending_"
+        elif c is False:
+            how = "RANDOM SPLIT -- LEAKED"
+        elif task == "emotion":
+            # FER2013 ships no subject ids, so subject-disjointness cannot be
+            # checked at all. Calling it "subject-disjoint" would claim a
+            # guarantee nobody verified. The official partition is the strongest
+            # honest statement available.
+            how = ("official FER2013 train/test partition; no subject ids exist, "
+                   "so subject overlap is unverifiable")
+        else:
+            how = "subject-disjoint"
+        out.append(f"- **{task}**: {how}")
     out.append("")
 
     os.makedirs(RESULTS_DIR, exist_ok=True)
