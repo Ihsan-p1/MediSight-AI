@@ -714,6 +714,35 @@ class TestInferenceWiring(unittest.TestCase):
         self.assertIn("ord('c')", src)
 
 
+class TestRobustnessSubset(unittest.TestCase):
+    """
+    The robustness sweep caps the test set to keep 7 passes affordable. ImageFolder
+    sorts samples by class, so a contiguous head is nearly single-class and every
+    delta gets measured against a skewed clean accuracy -- which is how a blur pass
+    ended up 'improving' fatigue accuracy by +0.34.
+    """
+
+    def _labels(self):
+        # A class-sorted binary set with the real DDD test proportions.
+        return torch.cat([torch.zeros(3558), torch.ones(2971)])
+
+    def test_contiguous_head_is_single_class(self):
+        self.assertEqual(float(self._labels()[:2000].mean()), 0.0)
+
+    def test_seeded_random_subset_tracks_full_distribution(self):
+        labels = self._labels()
+        g = torch.Generator().manual_seed(0)
+        idx = torch.randperm(len(labels), generator=g)[:2000]
+        self.assertAlmostEqual(float(labels[idx].mean()), float(labels.mean()),
+                               delta=0.05)
+
+    def test_sweep_does_not_slice_a_contiguous_range(self):
+        src = open("evaluate.py").read()
+        self.assertNotIn("Subset(dataset, range(limit))", src,
+                         "robustness_sweep is back to a class-sorted contiguous head")
+        self.assertIn("randperm", src)
+
+
 # =============================================================
 
 def main():

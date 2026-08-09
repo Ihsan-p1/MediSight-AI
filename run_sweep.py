@@ -203,6 +203,17 @@ def write_report(a):
            f"Ablation subsample fraction: **{a.subsample:.0%}** of the train split "
            "(val and test at full size).", ""]
 
+    # A rehearsal writes to the same results/*.json as a real sweep, so the tables
+    # below would look publishable while holding 1-epoch noise. Stamp them loudly
+    # instead of trusting whoever pastes the file to remember which run made it.
+    rehearsal = [t for t in a.tasks
+                 if ((_load(f"{t}.json") or {}).get("config") or {}).get("epochs") == 1]
+    if rehearsal:
+        out += ["> **REHEARSAL OUTPUT -- DO NOT PUBLISH.** "
+                f"Trained for 1 epoch: {', '.join(rehearsal)}. "
+                "These numbers are plumbing checks, not results. "
+                "Re-run without `--dry_run` to replace them.", ""]
+
     # -- baselines
     out += ["## Baselines", "",
             "| Task | Majority | HOG+LinearSVC | ResNet18 | EAR | Ours |",

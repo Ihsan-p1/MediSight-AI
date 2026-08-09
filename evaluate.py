@@ -250,7 +250,13 @@ class PerturbedDataset(torch.utils.data.Dataset):
 def robustness_sweep(model, dataset, device, task=None, limit=None):
     """Accuracy under each perturbation, as a delta from clean accuracy."""
     if limit and limit < len(dataset):
-        dataset = torch.utils.data.Subset(dataset, range(limit))
+        # Must be a random subset, not range(limit): ImageFolder sorts samples by
+        # class, so a contiguous head is nearly single-class and every delta below
+        # would be measured against a skewed clean accuracy. Fixed seed keeps the
+        # sweep reproducible across runs.
+        g = torch.Generator().manual_seed(0)
+        idx = torch.randperm(len(dataset), generator=g)[:limit].tolist()
+        dataset = torch.utils.data.Subset(dataset, idx)
 
     logits, labels = collect_logits(model, dataset, device, task=task)
     clean = float((logits.argmax(1) == labels).float().mean())

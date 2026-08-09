@@ -167,13 +167,25 @@ def main():
     cur = min(rows, key=lambda r: abs(r["padding"] - args.current))
     delta = best["accuracy"] - cur["accuracy"]
 
-    print(f"\nBest padding: {best['padding']:+g} ({best['accuracy']:.4f})")
-    print(f"Current padding {args.current:g}: {cur['accuracy']:.4f}")
-    if delta > 0.005:
-        print(f"=> Recommend changing get_face_roi padding to {best['padding']:+g} "
-              f"(+{delta:.4f} accuracy)")
-    else:
-        print(f"=> Current padding is within {delta:.4f} of optimal. Leave it alone.")
+    print(f"\nPeak: {best['padding']:+g} ({best['accuracy']:.4f})")
+    print(f"Zero-change reference: {cur['accuracy']:.4f}")
+
+    # The peak sits at 0 by construction: 0 means "test image untouched", and the
+    # test images already carry the exact crop tightness the model trained on. So
+    # the argmax says nothing about what padding get_face_roi should use - the
+    # MediaPipe box is a different reference frame from the FER2013 crop. What the
+    # sweep does measure is how fast accuracy decays on each side of a match, which
+    # is what tells you which way to err at inference.
+    losses = {r["padding"]: best["accuracy"] - r["accuracy"] for r in rows}
+    tight = [p for p in losses if p < 0]
+    loose = [p for p in losses if p > 0]
+    print("\nSensitivity (accuracy lost per unit of crop mismatch):")
+    if tight:
+        print(f"  too tight: {max(losses[p] / abs(p) for p in tight):.3f} per 1.0 padding")
+    if loose:
+        print(f"  too loose: {max(losses[p] / abs(p) for p in loose):.3f} per 1.0 padding")
+    print("=> This curve does NOT name the right get_face_roi padding. It only says "
+          "which direction is cheaper to be wrong in; err that way.")
 
     os.makedirs(RESULTS_DIR, exist_ok=True)
     plot(rows, os.path.join(RESULTS_DIR, f"{args.model}_crop_sensitivity.png"),
