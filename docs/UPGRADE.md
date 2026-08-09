@@ -12,9 +12,9 @@ has not happened. If you see a number, it came out of a script in this repo.
 
 The plan for this round assumed a completed "Round 1" correctness pass. **It was not present on
 this branch.** `claude/medisight-depth-validation-kzn5b5` was byte-identical to `main` at commit
-`a71b467`. Verified absent: `subject_of()`, subject-disjoint splitting, `evaluate.py`,
-`test_medisight.py`, per-class metrics. Verified still broken: `random_split` on DDD/CK+
-(`dataset_loader.py:77,102`), BGR frames fed to `ToPILImage` (`medisight_ai.py:187,210,233`),
+`a71b467`. Verified absent: `subject_of()`, subject-disjoint splitting, `medisight/evaluate.py`,
+`tests/test_medisight.py`, per-class metrics. Verified still broken: `random_split` on DDD/CK+
+(`medisight/dataset_loader.py:77,102`), BGR frames fed to `ToPILImage` (`medisight/medisight_ai.py:187,210,233`),
 uninstallable `requirements.txt`, README quoting the leaked 65.91 / 99.97 / 100 %.
 
 So this round does both jobs: it restores the correctness floor *and* adds the depth work. The
@@ -27,25 +27,25 @@ five critiques below are unchanged; the status column reflects reality, not the 
 | # | Critique | Status |
 |---|----------|--------|
 | C1 | **"Multi-modal" is a lie.** Three independent classifiers sharing a face detector. No shared representation, no fusion. | **Closed, negatively.** `MultiTaskNet` (shared MobileNetV2 encoder, 3 heads) + round-robin loader, 54 % fewer parameters. Measured: emotion −0.0592, fatigue −0.3083, pain +0.0769 (§4.4). Separate models stay the default; the shared encoder is reported as a trade-off, not a win. |
-| C2 | **Fatigue is temporal, modelled per-frame.** The 478-point mesh — the standard drowsiness signal — is computed and thrown away. | **Closed.** `perclos.py` (EAR + PERCLOS + per-person calibration), wired into `MediSightAI` and `demo.py`. The per-person design is vindicated and its constant was not: measured per driver against the open-eye percentile the tracker estimates, the closure ratio is 0.902 ± 0.050, not the 0.75 that shipped, and at 0.75 the calibration scored *no better than none* (0.6013 against 0.6094). With the ratio fitted on the validation drivers (0.9148), per-person EAR reaches 0.7604 on the held-out four and **beats `DrowsinessNet`'s 0.6895 ± 0.0845** (§4.3). What is still unmeasured is the temporal half: 60 *consecutive* calibration frames, and PERCLOS itself. |
-| C3 | **No baselines.** 66 % compared to what? | **Closed, and it cost us two.** `baselines.py` (majority, HOG+LinearSVC, ResNet18, EAR), §4.1. Emotion beats ResNet18 by 6.7 sd. **Fatigue leads every *global* EAR threshold by at most 1.07 sd and loses to per-person calibrated EAR by 0.84 sd. Pain loses to HOG+SVM by 15 macro-F1 points.** Only emotion's architecture is vindicated. |
+| C2 | **Fatigue is temporal, modelled per-frame.** The 478-point mesh — the standard drowsiness signal — is computed and thrown away. | **Closed.** `medisight/perclos.py` (EAR + PERCLOS + per-person calibration), wired into `MediSightAI` and `scripts/demo.py`. The per-person design is vindicated and its constant was not: measured per driver against the open-eye percentile the tracker estimates, the closure ratio is 0.902 ± 0.050, not the 0.75 that shipped, and at 0.75 the calibration scored *no better than none* (0.6013 against 0.6094). With the ratio fitted on the validation drivers (0.9148), per-person EAR reaches 0.7604 on the held-out four and **beats `DrowsinessNet`'s 0.6895 ± 0.0845** (§4.3). What is still unmeasured is the temporal half: 60 *consecutive* calibration frames, and PERCLOS itself. |
+| C3 | **No baselines.** 66 % compared to what? | **Closed, and it cost us two.** `medisight/baselines.py` (majority, HOG+LinearSVC, ResNet18, EAR), §4.1. Emotion beats ResNet18 by 6.7 sd. **Fatigue leads every *global* EAR threshold by at most 1.07 sd and loses to per-person calibrated EAR by 0.84 sd. Pain loses to HOG+SVM by 15 macro-F1 points.** Only emotion's architecture is vindicated. |
 | C4 | **No ablations.** Does augmentation help? Does pretraining? | **Closed.** §4.2. Augmentation helps (+0.0205). Pretraining does not (−0.0045). Class weighting loses on every axis including minority F1, and was removed from the shipped emotion model. |
-| C5 | **Crop-padding mismatch.** `DEFAULT_FACE_PADDING = 0.1` in `face_detector.py` was guessed, never validated against training crop tightness. | **Closed, partially — and the original plan for it was wrong.** §4.5. The sweep cannot name a padding (its peak is an artifact of the method), only the asymmetry: too tight costs 1.309/unit against 0.641/unit too loose. `0.1` retained as a documented choice. |
+| C5 | **Crop-padding mismatch.** `DEFAULT_FACE_PADDING = 0.1` in `medisight/face_detector.py` was guessed, never validated against training crop tightness. | **Closed, partially — and the original plan for it was wrong.** §4.5. The sweep cannot name a padding (its peak is an artifact of the method), only the asymmetry: too tight costs 1.309/unit against 0.641/unit too loose. `0.1` retained as a documented choice. |
 | C6 | **Every number came from one seed.** Not in the original critique list; added after the fatigue training curve was read. | **Closed.** §4.8. Four seeds per task. Fatigue's spread is 0.0807 — an order of magnitude above emotion's 0.0027 — and its validation accuracy does not predict its test accuracy at all. |
 
 Plus the correctness floor that had to be rebuilt underneath them:
 
 | # | Defect | Status |
 |---|--------|--------|
-| C0a | **Test-set leak.** `random_split` over `ImageFolder` puts frames of the *same subject* in train and test. DDD is video frames — near-duplicates. This is why fatigue read 99.97 %. | **Fixed** — `subject_of()` + `GroupShuffleSplit`-style subject-disjoint splitting in `dataset_loader.py`. |
+| C0a | **Test-set leak.** `random_split` over `ImageFolder` puts frames of the *same subject* in train and test. DDD is video frames — near-duplicates. This is why fatigue read 99.97 %. | **Fixed** — `subject_of()` + `GroupShuffleSplit`-style subject-disjoint splitting in `medisight/dataset_loader.py`. |
 | C0b | **BGR/RGB mismatch at inference.** `get_face_roi` returns BGR; `ToPILImage` reads it as RGB. Training loaded RGB via PIL. Channels swapped at deploy time. | **Fixed** — explicit `cv2.cvtColor` before the transform. |
 | C0c | **Uninstallable requirements.** `torch==2.6.0+cu124` with no `--index-url` does not resolve on PyPI. | **Fixed** — plain pins + a commented CUDA install line. |
 | C0d | **Dead compute.** Landmarks computed every frame, stored, never read. | **Fixed** — now feeds PERCLOS; gated behind `enable_landmarks`. |
-| C0e | Docstring says 468 landmarks; `refine_landmarks=True` returns **478**. | **Fixed** — `face_detector.py`. |
-| C0f | **`torch.load` unpickles by default**, so any `.pth` dropped into `checkpoints/` executes its own code. README points users at a Google Drive folder for the old checkpoints, which makes that path reachable with a file the user did not build. The `weights_only=True` default only arrived in torch 2.6; `requirements.txt` allows 2.2. | **Fixed** — `weights_only=True` passed explicitly at all four load sites (`train.py` ×2, `evaluate.py`, `medisight_ai.py`). Everything saved here is a plain `state_dict`, so the restricted loader costs nothing. |
-| C0g | Model-loading messages used `✓` / `⚠`, which raised `UnicodeEncodeError` on a cp1252 Windows console the moment output was piped to a file. | **Fixed** — ASCII markers in `medisight_ai.py`. |
+| C0e | Docstring says 468 landmarks; `refine_landmarks=True` returns **478**. | **Fixed** — `medisight/face_detector.py`. |
+| C0f | **`torch.load` unpickles by default**, so any `.pth` dropped into `checkpoints/` executes its own code. README points users at a Google Drive folder for the old checkpoints, which makes that path reachable with a file the user did not build. The `weights_only=True` default only arrived in torch 2.6; `requirements.txt` allows 2.2. | **Fixed** — `weights_only=True` passed explicitly at all four load sites (`scripts/train.py` ×2, `medisight/evaluate.py`, `medisight/medisight_ai.py`). Everything saved here is a plain `state_dict`, so the restricted loader costs nothing. |
+| C0g | Model-loading messages used `✓` / `⚠`, which raised `UnicodeEncodeError` on a cp1252 Windows console the moment output was piped to a file. | **Fixed** — ASCII markers in `medisight/medisight_ai.py`. |
 | C0h | **Capped baselines sampled a contiguous head.** `ImageFolder` sorts by class and the subject-disjoint split hands out whole subjects, so `range(3000)` of DDD's test split is one driver of four at a shifted class balance, and `range(8000)` of its train split is three drivers of twenty. Every fatigue EAR and HOG number was measured on a different set from the model it was compared against. `evaluate.robustness_sweep` had already fixed this for its own subset, with a comment and a test; the fix was never carried across. | **Fixed** — `baselines.subsample_indices` (seeded `randperm`), used by `collect_ears` and `hog_features`, with a test. Re-measured: fatigue HOG 0.6189 → 0.4357, fatigue EAR 0.6380 → 0.6151, and §4.3's conclusion reversed. |
-| C0i | **`evaluate.py --tag` renamed the output without selecting the checkpoint**, so `--tag emotion_cw` scored `emotion_best.pth` and wrote `emotion_cw_eval.json` — a file that reads as a measurement of a run that was never evaluated. | **Fixed** — the tag now derives the checkpoint path unless `--checkpoint` or `--multitask` says otherwise, and a missing checkpoint is an error rather than a silent fallback. Every existing result JSON was re-checked; only this one was affected. |
+| C0i | **`medisight/evaluate.py --tag` renamed the output without selecting the checkpoint**, so `--tag emotion_cw` scored `emotion_best.pth` and wrote `emotion_cw_eval.json` — a file that reads as a measurement of a run that was never evaluated. | **Fixed** — the tag now derives the checkpoint path unless `--checkpoint` or `--multitask` says otherwise, and a missing checkpoint is an error rather than a silent fallback. Every existing result JSON was re-checked; only this one was affected. |
 | C0j | **`_brightness` was additive in normalised space**, so "×0.7" meant −0.30 of the pixel range for emotion and pain (std 0.5) but −0.135 for fatigue (ImageNet std ≈0.225). The robustness table compared perturbations 2.2× apart in strength under one label. | **Fixed** — multiplicative in pixel space, with the task's normalisation passed in, and a test asserting equal strength across tasks. Re-measured in §4.7. |
 
 ---
@@ -69,16 +69,15 @@ Consequences, and they are not small:
 - Everything that can be verified without a dataset **was** verified here, on CPU, with
   synthetic fixtures: EAR maths, PERCLOS windowing, `subject_of` parsing, subject-disjointness of
   the resulting splits, `MultiTaskNet` shapes and gradient routing, round-robin batching,
-  class-weight computation, temperature scaling. **78 tests, all passing** — `python
-  test_medisight.py`. The full train → evaluate → baseline pipeline was also run end-to-end
+  class-weight computation, temperature scaling. **78 tests, all passing** — `python -m unittest discover tests`. The full train → evaluate → baseline pipeline was also run end-to-end
   against a synthetic dataset laid out like the real one.
 - **`cv2.HOGDescriptor` is not universally available.** Present throughout OpenCV 4.x and in
-  `opencv-contrib-python` 5.0; **absent** from `opencv-python` / `-headless` 5.0. `baselines.py`
+  `opencv-contrib-python` 5.0; **absent** from `opencv-python` / `-headless` 5.0. `medisight/baselines.py`
   ships a NumPy HOG fallback and uses whichever exists, so the baseline is reproducible on any
   install. Both paths are exercised: the NumPy one is unit-tested, and `--force_numpy_hog` pins it
   when you want two machines to agree byte-for-byte.
 - **`mediapipe.solutions` was removed between 0.10.21 and 0.10.35**, not in 1.0 as an earlier note
-  in this file claimed. `face_detector.py` uses that legacy API, so `requirements.txt` pins
+  in this file claimed. `medisight/face_detector.py` uses that legacy API, so `requirements.txt` pins
   `mediapipe>=0.10,<0.10.30`. This is why EAR/PERCLOS is written as pure NumPy over a landmark
   array rather than calling MediaPipe directly — it stays testable on a machine where MediaPipe
   cannot load at all.
@@ -96,10 +95,10 @@ Consequences, and they are not small:
 
 ### Stage 0 — Validate the data pipeline (**BLOCKING**, ~15 min, *runs on your laptop*)
 
-- [x] `py -3.10 download_datasets.py && py -3.10 preprocess_data.py`
-- [x] `py -3.10 train.py --model pain --dry_run`
-- [x] `py -3.10 train.py --model fatigue --dry_run`
-- [x] `py -3.10 train.py --model emotion --dry_run`
+- [x] `py -3.10 -m scripts.download_datasets && py -3.10 -m scripts.preprocess_data`
+- [x] `py -3.10 -m scripts.train --model pain --dry_run`
+- [x] `py -3.10 -m scripts.train --model fatigue --dry_run`
+- [x] `py -3.10 -m scripts.train --model emotion --dry_run`
 - [x] Split lines recorded: DDD 28 subjects -> 20/4/4 (28913/6351/6529), all 41793 files
       parsed; CK+ 98 subjects -> 68/15/15 (354/78/78)
 
@@ -129,9 +128,9 @@ Also record actual class counts — Stage 2's weighting uses them.
 
 ### Stage 1 — No training required
 
-- [x] `perclos.py` — EAR (Soukupová & Čech 2016), PERCLOS tracker, per-person calibration
+- [x] `medisight/perclos.py` — EAR (Soukupová & Čech 2016), PERCLOS tracker, per-person calibration
 - [x] Denormalization guard — landmarks × (w, h) before the ratio (see §6, Decision D2)
-- [x] Wired into `MediSightAI` as an optional fourth signal + `demo.py` readout & `c` hotkey
+- [x] Wired into `MediSightAI` as an optional fourth signal + `scripts/demo.py` readout & `c` hotkey
 - [x] `experiments/crop_sensitivity.py` — synthetic zoom sweep
 - [x] Per-epoch history → `results/<model>_history.csv` + curve PNG
 - [x] 468 → 478 docstring fix
@@ -141,14 +140,14 @@ Also record actual class counts — Stage 2's weighting uses them.
 ### Stage 2 — Changes that affect training
 
 - [x] `class_weights()` from the **train split only**, behind `--class_weights`
-- [x] `baselines.py` — majority / HOG+LinearSVC / ResNet18 / EAR
+- [x] `medisight/baselines.py` — majority / HOG+LinearSVC / ResNet18 / EAR
 - [x] `MultiTaskNet` — shared MobileNetV2 encoder, 3 heads (7 / 2 / 3)
 - [x] Round-robin multi-task loader
 - [x] Run all of it on real data
 
 ### Stage 3 — The sweep
 
-- [x] `run_sweep.py` written — one command, produces every table below
+- [x] `scripts/run_sweep.py` written — one command, produces every table below
 - [x] Ablations A–D (30 % subsample, 8 epochs)
 - [x] Final full runs: emotion, fatigue, pain, multitask (15 epochs, full data)
 - [x] Whole sweep: 28 recorded steps, 7941 s (132.4 min) of measured step time, spanning
@@ -157,8 +156,8 @@ Also record actual class counts — Stage 2's weighting uses them.
 
 ### Stage 4 — Analysis
 
-- [x] `calibrate.py` — temperature scaling, ECE, reliability diagram
-- [x] `evaluate.py` — per-class metrics, confusion matrix, most-confidently-wrong grids
+- [x] `scripts/calibrate.py` — temperature scaling, ECE, reliability diagram
+- [x] `medisight/evaluate.py` — per-class metrics, confusion matrix, most-confidently-wrong grids
 - [x] Robustness sweep (brightness / contrast / rotation / blur)
 - [x] `experiments/seed_variance.py` — 4 seeds per task, flags leads inside the spread
 - [x] Fill every measured value into README / REPORT
@@ -198,8 +197,8 @@ Also record actual class counts — Stage 2's weighting uses them.
 
 ## 4. Results tables
 
-Measured. Regenerate with `python run_sweep.py` (writes `results/ABLATIONS.md`) followed by
-`python experiments/seed_variance.py`. Interpretation lives in `REPORT.md` §4; this section is the
+Measured. Regenerate with `python -m scripts.run_sweep` (writes `docs/ABLATIONS.md`) followed by
+`python -m experiments.seed_variance`. Interpretation lives in `REPORT.md` §4; this section is the
 numbers.
 
 Splits used, stated once:
@@ -282,7 +281,7 @@ the shipped configuration) to check that the ablation budget was not the cause:
 
 Recall rises 0.47 → 0.80 but precision collapses 0.63 → 0.31, so even disgust's own F1 falls.
 Weighting loses on every axis including the one it exists to win. **Removed from the shipped
-emotion model**; `run_sweep.py` now sets it per task via `CLASS_WEIGHTED`:
+emotion model**; `scripts/run_sweep.py` now sets it per task via `CLASS_WEIGHTED`:
 
 | Task | Imbalance | Weighted? | Reason |
 |------|-----------|-----------|--------|
@@ -316,10 +315,10 @@ it were wrong, in opposite directions. What follows uses the full 6529-frame tes
 | DrowsinessNet (4-seed mean) | 0.6995 ± 0.0807 | 0.6895 ± 0.0845 | — | 0.778 ± 0.137 | n/a |
 
 ```bash
-python experiments/ear_threshold.py --limit 999999   # global: sweeps val, scores test once
-python experiments/perclos_ratio.py                  # per-person: fits the ratio on val drivers
-python baselines.py --model fatigue --baseline ear --ear_limit 999999   # 0.21, the default
-python baselines.py --model fatigue --baseline ear --ear_calibrate      # self-calibrating variant
+python -m experiments.ear_threshold --limit 999999   # global: sweeps val, scores test once
+python -m experiments.perclos_ratio                  # per-person: fits the ratio on val drivers
+python -m medisight.baselines --model fatigue --baseline ear --ear_limit 999999   # 0.21, the default
+python -m medisight.baselines --model fatigue --baseline ear --ear_calibrate      # self-calibrating variant
 ```
 
 Sweeping on validation and scoring once on test is what makes the number honest; a sweep on test
@@ -355,7 +354,7 @@ narrow-eyed driver's precision and lands 20 % below what any of them would pick.
 val+test drivers, range 0.794–0.950.
 
 The percentile is taken over each driver's **open-eye** frames, because that is what the tracker
-estimates: `demo.py` says *"keep eyes open, then press C"*, and `_maybe_calibrate` takes the 75th
+estimates: `scripts/demo.py` says *"keep eyes open, then press C"*, and `_maybe_calibrate` takes the 75th
 percentile of whatever those 60 frames held. It runs 1.8 % (ZB) to 6.4 % (K) above the all-frame
 percentile. Both columns are below, because the pooled quotient above has an all-frame denominator
 and comparing it to anything else would repeat the mix-up this section is about.
@@ -433,7 +432,7 @@ Test accuracy:
 | **Params (total)** | **5.89 M** | **2.72 M** | **−3.17 M (−54 %)** |
 | ms/frame, three models only (1280×720, §4.9) | 35.5 | not measured | — |
 
-The parameter row needs no dataset. Reproduce with `python models.py`. One shared MobileNetV2
+The parameter row needs no dataset. Reproduce with `python medisight/models.py`. One shared MobileNetV2
 encoder replaces MobileNetV2 + EmotionNet + PainNet, and one forward pass replaces three.
 
 **The stated risk came true and is not buried.** MultiTaskNet standardises everything to 224×224
@@ -508,7 +507,7 @@ it: 0.9888 training accuracy in **epoch 1**, then validation accuracy oscillatin
 no trend. "Keep the best-validation checkpoint" is selection on noise against a curve like that.
 
 Every final model retrained at seeds 1, 2, 3 under its shipped configuration; the original seed-42
-run is the fourth sample. Aggregate with `python experiments/seed_variance.py`.
+run is the fourth sample. Aggregate with `python -m experiments.seed_variance`.
 
 | Task | Test accuracy | Macro-F1 | Shipped checkpoint (seed 42) |
 |------|---------------|----------|------------------------------|
@@ -543,7 +542,7 @@ disqualify the pain CNN against HOG+SVM. Not enough for a confidence interval, a
 ### 4.9 Throughput
 
 ```bash
-python experiments/benchmark_fps.py       # writes results/fps_benchmark.json
+python -m experiments.benchmark_fps       # writes results/fps_benchmark.json
 ```
 
 1280×720, RTX 3050 6 GB Laptop, torch 2.6.0+cu124, 200 iterations over a cached frame. Cached
@@ -598,8 +597,8 @@ produces four precisely-measured meaningless numbers.
 
 **D2 — Denormalize landmarks before computing EAR.** `get_landmarks` returns `x/w, y/h`. EAR is a
 ratio of vertical to horizontal distances; on a 1280×720 frame, normalized space is stretched 16:9,
-so the ratio is wrong by roughly that factor and *varies with camera resolution*. `perclos.py`
-multiplies by `(w, h)` first. `test_medisight.py` asserts the same face at 640×480 and 1280×720
+so the ratio is wrong by roughly that factor and *varies with camera resolution*. `medisight/perclos.py`
+multiplies by `(w, h)` first. `tests/test_medisight.py` asserts the same face at 640×480 and 1280×720
 yields the same EAR — that test fails loudly if anyone removes the guard.
 
 **D3 — Per-person EAR calibration, not a fixed 0.21.** Baseline EAR varies with eye shape, glasses

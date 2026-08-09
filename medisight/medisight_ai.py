@@ -15,9 +15,9 @@ import numpy as np
 from typing import Dict, Optional, Tuple
 import time
 
-from models import EmotionNet, DrowsinessNet, PainNet
-from face_detector import FaceDetector
-from perclos import PerclosTracker, eye_aspect_ratio
+from medisight.models import EmotionNet, DrowsinessNet, PainNet
+from medisight.face_detector import FaceDetector
+from medisight.perclos import PerclosTracker, eye_aspect_ratio
 
 from torchvision import transforms
 
@@ -46,7 +46,7 @@ class MediSightAI:
             checkpoint_dir: Directory containing trained model checkpoints
             perclos_window: Seconds of history for the PERCLOS measure
             ear_threshold: Fixed EAR closure threshold. Leave None to auto-calibrate
-                           to the individual (strongly preferred -- see perclos.py)
+                           to the individual (strongly preferred -- see medisight/perclos.py)
             calibration_frames: Open-eye frames used to learn that person's baseline
         """
         self.device = torch.device(device if torch.cuda.is_available() else 'cpu')

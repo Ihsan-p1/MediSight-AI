@@ -21,10 +21,10 @@ import torch
 import torch.nn.functional as F
 from tqdm import tqdm
 
-from dataset_loader import build_datasets, get_transforms
-from models import DrowsinessNet, EmotionNet, MultiTaskNet, PainNet
+from medisight.dataset_loader import build_datasets, get_transforms
+from medisight.models import DrowsinessNet, EmotionNet, MultiTaskNet, PainNet
 
-RESULTS_DIR = "results"
+from medisight.paths import CHECKPOINTS_DIR, RESULTS_DIR, figure  # noqa: E402
 
 MODEL_FOR = {"emotion": (EmotionNet, 7), "fatigue": (DrowsinessNet, 2),
              "pain": (PainNet, 3)}
@@ -192,7 +192,7 @@ class Perturbation:
     laptop, a cheap webcam). It is explicitly NOT a fairness measurement -- FER2013 and
     CK+ carry no demographic labels, so per-group accuracy cannot be computed, and
     inferring group membership from the images to fake it would be worse than saying so.
-    See UPGRADE.md section 5.
+    See docs/UPGRADE.md section 5.
     """
 
     def __init__(self, name, fn):
@@ -205,7 +205,7 @@ class Perturbation:
 
 def _norm_stats(task):
     """(mean, std) the task's transform normalised with, as broadcastable tensors."""
-    from dataset_loader import IMAGENET_MEAN, IMAGENET_STD
+    from medisight.dataset_loader import IMAGENET_MEAN, IMAGENET_STD
     if task in ("fatigue", "multitask"):
         m, s = IMAGENET_MEAN, IMAGENET_STD
     else:
@@ -334,9 +334,9 @@ def main():
     if args.checkpoint:
         ckpt = args.checkpoint
     elif args.multitask:
-        ckpt = os.path.join("checkpoints", "multitask_best.pth")
+        ckpt = os.path.join(CHECKPOINTS_DIR, "multitask_best.pth")
     else:
-        ckpt = os.path.join("checkpoints", f"{tag}_best.pth")
+        ckpt = os.path.join(CHECKPOINTS_DIR, f"{tag}_best.pth")
     if not os.path.exists(ckpt):
         raise SystemExit(f"No checkpoint at {ckpt}. Train it first, or pass --checkpoint.")
 
@@ -368,7 +368,7 @@ def main():
 
     os.makedirs(RESULTS_DIR, exist_ok=True)
     save_error_grid(dataset, logits, labels, classes,
-                    os.path.join(RESULTS_DIR, f"{tag}_errors.png"))
+                    figure(f"{tag}_errors.png"))
 
     payload = {"tag": tag, "task": args.model, "split": args.split,
                "checkpoint": ckpt, "classes": classes,

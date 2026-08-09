@@ -23,7 +23,7 @@ constant directly, and the answer is 0.9148, not the 0.75 the tracker used to de
 Which percentile, over which frames
 -----------------------------------
 The denominator has to be the one the tracker will actually divide by, and the tracker
-calibrates on frames the user was told to keep their eyes open for -- `demo.py` prints
+calibrates on frames the user was told to keep their eyes open for -- `scripts/demo.py` prints
 "C - Recalibrate EAR baseline (keep eyes open, then press)". So the runtime baseline is
 the 75th percentile of that person's OPEN-eye EARs, which is systematically above the
 75th percentile of all their frames, because the closed ones sit at the bottom.
@@ -88,19 +88,19 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from baselines import collect_ears, ear_predictions              # noqa: E402
-from dataset_loader import build_datasets, subject_of            # noqa: E402
-from evaluate import confusion_matrix, per_class_metrics         # noqa: E402
+from medisight.baselines import collect_ears, ear_predictions              # noqa: E402
+from medisight.dataset_loader import build_datasets, subject_of            # noqa: E402
+from medisight.evaluate import confusion_matrix, per_class_metrics         # noqa: E402
 from experiments.seed_variance import wilson                     # noqa: E402
-from perclos import DEFAULT_CLOSURE_RATIO, DEFAULT_EAR_THRESHOLD  # noqa: E402
+from medisight.perclos import DEFAULT_CLOSURE_RATIO, DEFAULT_EAR_THRESHOLD  # noqa: E402
 
-RESULTS_DIR = "results"
+from medisight.paths import RESULTS_DIR  # noqa: E402
 RAW_CACHE = os.path.join(RESULTS_DIR, "ear_threshold_raw.json")
 # The value `PerclosTracker` used before this script was written. Kept as a named
 # constant so the "what it used to do" rows stay reproducible after the default moved.
 FORMER_RATIO = 0.75
 
-# The class whose frames the runtime calibration window is meant to contain. `demo.py`
+# The class whose frames the runtime calibration window is meant to contain. `scripts/demo.py`
 # tells the user to keep their eyes open and press C, so the baseline percentile is an
 # open-eye percentile, and the ratio has to be measured against one.
 OPEN_EYE_CLASS = "Non Drowsy"

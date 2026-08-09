@@ -9,9 +9,17 @@ Interactive webcam demo showcasing all MediSight-AI capabilities:
 
 """
 
+# Runnable either way: `python -m scripts.demo` (documented) or
+# `python scripts/demo.py` (habit). The second puts scripts/ on sys.path instead of
+# the repository root, so `medisight` would not import without this.
+import os as _os
+import sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
+
+
 import cv2
 import numpy as np
-from medisight_ai import MediSightAI
+from medisight.medisight_ai import MediSightAI
 import argparse
 
 
@@ -156,7 +164,7 @@ def main():
                        help='Fixed EAR closure threshold. Omit to auto-calibrate to the '
                             'individual, which is the measured-better path: 0.7604 '
                             'macro-F1 on four held-out DDD drivers against 0.6094 for the '
-                            'best global threshold (REPORT.md 3.1a). Pass 0.21 for the '
+                            'best global threshold (docs/REPORT.md 3.1a). Pass 0.21 for the '
                             'literature constant if calibration is impractical.')
     parser.add_argument('--perclos-window', type=float, default=30.0,
                        help='PERCLOS window in seconds (default: 30)')

@@ -1,12 +1,12 @@
 """
-Stage 3: one organised batch that produces every number in the UPGRADE.md tables.
+Stage 3: one organised batch that produces every number in the docs/UPGRADE.md tables.
 
 Run this once, unattended, on the machine with the GPU and the data. It is designed to
 be an overnight job.
 
-    py -3.10 run_sweep.py                  # everything
-    py -3.10 run_sweep.py --stage ablations
-    py -3.10 run_sweep.py --dry_run        # ~2 min, proves the plumbing works
+    py -3.10 -m scripts.run_sweep                  # everything
+    py -3.10 -m scripts.run_sweep --stage ablations
+    py -3.10 -m scripts.run_sweep --dry_run        # ~2 min, proves the plumbing works
 
 Ordering is deliberate: the cheap things that can invalidate everything run first.
   0. pipeline validation (dry runs)  -- if the subject split is broken, stop here
@@ -20,9 +20,17 @@ Everything is resumable: completed steps are recorded in results/sweep_state.jso
 skipped on a re-run. If the machine falls over at 3am you lose one step, not the night.
 Use --force to re-run regardless.
 
-At the end it writes results/ABLATIONS.md -- markdown tables ready to paste into
-UPGRADE.md and REPORT.md.
+At the end it writes docs/ABLATIONS.md -- markdown tables ready to paste into
+docs/UPGRADE.md and docs/REPORT.md.
 """
+
+# Runnable either way: `python -m scripts.run_sweep` (documented) or
+# `python scripts/run_sweep.py` (habit). The second puts scripts/ on sys.path instead of
+# the repository root, so `medisight` would not import without this.
+import os as _os
+import sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
+
 
 import argparse
 import json
@@ -31,11 +39,11 @@ import subprocess
 import sys
 import time
 
-RESULTS_DIR = "results"
+from medisight.paths import CHECKPOINTS_DIR, DOCS_DIR, RESULTS_DIR, ROOT  # noqa: E402
 STATE_PATH = os.path.join(RESULTS_DIR, "sweep_state.json")
 PY = sys.executable
 
-# Ablation grid from UPGRADE.md 4.2. Emotion only -- it is the one task with enough
+# Ablation grid from docs/UPGRADE.md 4.2. Emotion only -- it is the one task with enough
 # data for these questions to have interesting answers.
 ABLATIONS = [
     ("abl_A_noaug",   ["--model", "emotion", "--no_aug"]),
@@ -82,7 +90,10 @@ def run(step_name, cmd, state, force=False, allow_fail=False, depends_on=None):
 
     print(f"\n{'=' * 72}\n[run ] {step_name}\n       {' '.join(cmd)}\n{'=' * 72}")
     t0 = time.time()
-    proc = subprocess.run([PY] + cmd)
+    # cwd=ROOT so `-m scripts.train` resolves no matter where the sweep was launched
+    # from. Every step also writes through medisight.paths, so its outputs land in the
+    # repository's results/ rather than beside the caller.
+    proc = subprocess.run([PY] + cmd, cwd=ROOT)
     dt = time.time() - t0
 
     if proc.returncode != 0:
@@ -108,7 +119,7 @@ def stage_validate(a, state):
     # Cheapest first, so a broken pipeline surfaces in seconds rather than minutes.
     for task in sorted(a.tasks, key=lambda t: {"pain": 0, "fatigue": 1}.get(t, 2)):
         ok &= run(f"dryrun_{task}",
-                  ["train.py", "--model", task, "--dry_run",
+                  ["-m", "scripts.train", "--model", task, "--dry_run",
                    "--workers", str(a.workers), "--data_root", a.data_root],
                   state, a.force)
     if not ok:
@@ -126,7 +137,7 @@ def stage_validate(a, state):
         print("\n" + "!" * 72)
         print(f"!!! Subject parsing FAILED for: {', '.join(dirty)}")
         print("!!! Every number produced from here would be leaked.")
-        print("!!! Fix subject_of() in dataset_loader.py, then re-run.")
+        print("!!! Fix subject_of() in medisight/dataset_loader.py, then re-run.")
         print("!" * 72)
         return False
     return True
@@ -136,7 +147,7 @@ def stage_baselines(a, state):
     ok = True
     for task in a.tasks:
         ok &= run(f"baselines_{task}",
-                  ["baselines.py", "--model", task, "--data_root", a.data_root,
+                  ["-m", "medisight.baselines", "--model", task, "--data_root", a.data_root,
                    "--workers", str(a.workers),
                    "--resnet_epochs", str(a.resnet_epochs)],
                   state, a.force, allow_fail=True)
@@ -147,17 +158,17 @@ def stage_ablations(a, state):
     ok = True
     for tag, extra in ABLATIONS:
         ok &= run(tag,
-                  ["train.py", "--tag", tag, "--epochs", str(a.ablation_epochs),
+                  ["-m", "scripts.train", "--tag", tag, "--epochs", str(a.ablation_epochs),
                    "--subsample", str(a.subsample), "--workers", str(a.workers),
                    "--data_root", a.data_root] + extra,
                   state, a.force, allow_fail=True)
         # Accuracy alone cannot answer what the class-weighting row is for: the
         # point of weighting is minority recall, and a model that never predicts
         # disgust can still post a decent accuracy. Score each ablation per class.
-        ckpt = f"checkpoints/{tag}_best.pth"
+        ckpt = os.path.join(CHECKPOINTS_DIR, f"{tag}_best.pth")
         arch = extra[extra.index("--arch") + 1] if "--arch" in extra else "custom"
         ok &= run(f"eval_{tag}",
-                  ["evaluate.py", "--model", "emotion", "--checkpoint", ckpt,
+                  ["-m", "medisight.evaluate", "--model", "emotion", "--checkpoint", ckpt,
                    "--tag", tag, "--arch", arch, "--data_root", a.data_root,
                    "--workers", str(a.workers)],
                   state, a.force, allow_fail=True, depends_on=ckpt)
@@ -178,14 +189,14 @@ CLASS_WEIGHTED = {"emotion": False, "fatigue": False, "pain": True}
 def stage_final(a, state):
     ok = True
     for task in a.tasks:
-        cmd = ["train.py", "--model", task, "--epochs", str(a.epochs),
+        cmd = ["-m", "scripts.train", "--model", task, "--epochs", str(a.epochs),
                "--workers", str(a.workers), "--data_root", a.data_root]
         if CLASS_WEIGHTED.get(task):
             cmd.append("--class_weights")
         ok &= run(f"final_{task}", cmd, state, a.force, allow_fail=True)
     if a.multitask:
         ok &= run("final_multitask",
-                  ["train.py", "--multitask", "--epochs", str(a.epochs),
+                  ["-m", "scripts.train", "--multitask", "--epochs", str(a.epochs),
                    "--workers", str(a.workers), "--data_root", a.data_root],
                   state, a.force, allow_fail=True)
     return ok
@@ -194,20 +205,20 @@ def stage_final(a, state):
 def stage_analysis(a, state):
     ok = True
     for task in a.tasks:
-        ckpt = f"checkpoints/{task}_best.pth"
+        ckpt = os.path.join(CHECKPOINTS_DIR, f"{task}_best.pth")
         ok &= run(f"eval_{task}",
-                  ["evaluate.py", "--model", task, "--robustness",
+                  ["-m", "medisight.evaluate", "--model", task, "--robustness",
                    "--data_root", a.data_root, "--workers", str(a.workers)],
                   state, a.force, allow_fail=True, depends_on=ckpt)
         ok &= run(f"calib_{task}",
-                  ["calibrate.py", "--model", task, "--data_root", a.data_root,
+                  ["-m", "scripts.calibrate", "--model", task, "--data_root", a.data_root,
                    "--workers", str(a.workers)],
                   state, a.force, allow_fail=True, depends_on=ckpt)
-    mt = "checkpoints/multitask_best.pth"
+    mt = os.path.join(CHECKPOINTS_DIR, "multitask_best.pth")
     if a.multitask and os.path.exists(mt):
         for task in a.tasks:
             ok &= run(f"eval_multitask_{task}",
-                      ["evaluate.py", "--model", task, "--multitask",
+                      ["-m", "medisight.evaluate", "--model", task, "--multitask",
                        "--data_root", a.data_root, "--workers", str(a.workers)],
                       state, a.force, allow_fail=True, depends_on=mt)
     return ok
@@ -215,10 +226,10 @@ def stage_analysis(a, state):
 
 def stage_crop(a, state):
     return run("crop_sensitivity",
-               ["experiments/crop_sensitivity.py", "--model", "emotion",
+               ["-m", "experiments.crop_sensitivity", "--model", "emotion",
                 "--data_root", a.data_root, "--workers", str(a.workers)],
                state, a.force, allow_fail=True,
-               depends_on="checkpoints/emotion_best.pth")
+               depends_on=os.path.join(CHECKPOINTS_DIR, "emotion_best.pth"))
 
 
 # =============================================================
@@ -238,7 +249,7 @@ def _cell(v, fmt="{:.4f}"):
 
 
 def write_report(a):
-    """Assemble results/*.json into markdown tables matching UPGRADE.md section 4."""
+    """Assemble results/*.json into markdown tables matching docs/UPGRADE.md section 4."""
     out = ["# Sweep results", "",
            f"Generated {time.strftime('%Y-%m-%d %H:%M:%S')}.",
            f"Ablation subsample fraction: **{a.subsample:.0%}** of the train split "
@@ -292,11 +303,11 @@ def write_report(a):
                        f"| {s['test_acc']['mean']:.4f} +/- {s['test_acc']['std']:.4f} "
                        f"| {s['macro_f1']['mean']:.4f} +/- {s['macro_f1']['std']:.4f} "
                        f"| {shipped} |")
-        out += ["", "Run `python experiments/seed_variance.py` for the per-seed detail "
+        out += ["", "Run `python -m experiments.seed_variance` for the per-seed detail "
                 "and for which baseline leads fail to clear the spread.", ""]
     else:
         out += ["The `Ours` column is a single seed, so it cannot say whether a lead is "
-                "a result or a lucky draw. Run `python experiments/seed_variance.py` "
+                "a result or a lucky draw. Run `python -m experiments.seed_variance` "
                 "after retraining at several seeds.", ""]
 
     # -- ablations
@@ -410,11 +421,12 @@ def write_report(a):
     out.append("")
 
     os.makedirs(RESULTS_DIR, exist_ok=True)
-    path = os.path.join(RESULTS_DIR, "ABLATIONS.md")
+    os.makedirs(DOCS_DIR, exist_ok=True)
+    path = os.path.join(DOCS_DIR, "ABLATIONS.md")
     with open(path, "w") as f:
         f.write("\n".join(out))
     print(f"\nTables -> {path}")
-    print("Paste these into UPGRADE.md section 4 and REPORT.md.")
+    print("Paste these into docs/UPGRADE.md section 4 and docs/REPORT.md.")
 
 
 # =============================================================
@@ -475,7 +487,7 @@ def main():
 
     write_report(a)
     print(f"\nSweep finished in {(time.time() - t0) / 60:.1f} min.")
-    print("Remaining by hand: fill UPGRADE.md section 4 and the README/REPORT tables.")
+    print("Remaining by hand: fill docs/UPGRADE.md section 4 and the README/REPORT tables.")
 
 
 if __name__ == "__main__":

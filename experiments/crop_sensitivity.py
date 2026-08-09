@@ -26,7 +26,7 @@ That produces a sensitivity curve. One thing comes out of it, and one thing does
      all, and whether it matters symmetrically. It does matter, and it is not symmetric.
   2. NOT the right padding. The peak lands at 0 because 0 is the only point that does no
      resampling, so the curve locates the simulation's fixed point rather than the crop
-     tightness the models were trained on. See the caveat below and REPORT.md 4.5.
+     tightness the models were trained on. See the caveat below and docs/REPORT.md 4.5.
 
 Caveat worth stating: replicate padding is not the same as revealing real image content
 that lies outside the crop. It approximates the *geometry* of a looser crop (the face
@@ -46,10 +46,10 @@ import torch.nn.functional as F
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from dataset_loader import build_datasets            # noqa: E402
-from evaluate import collect_logits, load_model      # noqa: E402
+from medisight.dataset_loader import build_datasets            # noqa: E402
+from medisight.evaluate import collect_logits, load_model      # noqa: E402
 
-RESULTS_DIR = "results"
+from medisight.paths import CHECKPOINTS_DIR, RESULTS_DIR, figure  # noqa: E402
 
 
 def rescale_crop(x, padding):
@@ -156,7 +156,7 @@ def main():
     args = ap.parse_args()
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    ckpt = args.checkpoint or os.path.join("checkpoints", f"{args.model}_best.pth")
+    ckpt = args.checkpoint or os.path.join(CHECKPOINTS_DIR, f"{args.model}_best.pth")
     if not os.path.exists(ckpt):
         raise SystemExit(f"No checkpoint at {ckpt}. Train the {args.model} model first.")
 
@@ -166,7 +166,7 @@ def main():
         # Seeded random, not range(): ImageFolder sorts by class and the subject-disjoint
         # split hands out whole subjects, so a contiguous head is one subject with a
         # skewed class balance. Same trap as baselines.subsample_indices, which this is.
-        from baselines import subsample_indices                     # noqa: E402
+        from medisight.baselines import subsample_indices                     # noqa: E402
         test_ds = torch.utils.data.Subset(test_ds,
                                           subsample_indices(test_ds, args.limit))
 
@@ -201,7 +201,7 @@ def main():
           "which direction is cheaper to be wrong in; err that way.")
 
     os.makedirs(RESULTS_DIR, exist_ok=True)
-    plot(rows, os.path.join(RESULTS_DIR, f"{args.model}_crop_sensitivity.png"),
+    plot(rows, figure(f"{args.model}_crop_sensitivity.png"),
          current=args.current,
          title=f"Crop-padding sensitivity -- {args.model}")
 

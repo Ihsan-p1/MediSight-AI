@@ -8,6 +8,14 @@ no face/landmark dataset is needed - earlier versions downloaded WIDER FACE and
 LaPa (several GB) and never trained on either.
 """
 
+# Runnable either way: `python -m scripts.download_datasets` (documented) or
+# `python scripts/download_datasets.py` (habit). The second puts scripts/ on sys.path instead of
+# the repository root, so `medisight` would not import without this.
+import os as _os
+import sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
+
+
 import os
 
 # Kaggle slug -> the folder or file name it extracts to, used to skip re-downloads.
@@ -64,7 +72,7 @@ def main():
     for dataset, extract_name in DATASETS.items():
         download_kaggle(api, dataset, extract_name)
 
-    print("\nDone. Next: python preprocess_data.py")
+    print("\nDone. Next: python -m scripts.preprocess_data")
 
 
 if __name__ == "__main__":

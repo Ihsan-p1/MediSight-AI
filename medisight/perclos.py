@@ -29,7 +29,7 @@ coordinates scales EAR by roughly h/w — and, worse, the error changes with cam
 resolution, so a threshold tuned at 640x480 is silently wrong at 1280x720.
 
 Every function here denormalizes by (w, h) before measuring anything.
-`test_medisight.py` asserts that the same face at two resolutions produces the same
+`tests/test_medisight.py` asserts that the same face at two resolutions produces the same
 EAR, so this guard cannot be removed without a test failing.
 """
 
@@ -193,7 +193,7 @@ class PerclosTracker:
 
     Note on the window: PERCLOS is only meaningful over ordered frames with real
     timestamps. It is a live-video measure, not something that can be computed over a
-    shuffled test set -- which is why UPGRADE.md compares single-frame EAR against
+    shuffled test set -- which is why docs/UPGRADE.md compares single-frame EAR against
     DrowsinessNet and evaluates PERCLOS separately on recorded clips.
     """
 
@@ -319,7 +319,7 @@ def classify_frame(ear, threshold=DEFAULT_EAR_THRESHOLD):
 
     This is the comparison that matters against DrowsinessNet: unordered test frames
     admit no temporal measure, so PERCLOS cannot be scored on them, but a plain
-    threshold on EAR can. See baselines.py.
+    threshold on EAR can. See medisight/baselines.py.
 
     Returns "Drowsy" / "Non Drowsy" to match the DDD class names.
     """

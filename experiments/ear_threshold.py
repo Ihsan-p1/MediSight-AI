@@ -67,11 +67,11 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from baselines import collect_ears, ear_predictions          # noqa: E402
-from dataset_loader import build_datasets                    # noqa: E402
-from evaluate import confusion_matrix, format_report, per_class_metrics  # noqa: E402
+from medisight.baselines import collect_ears, ear_predictions          # noqa: E402
+from medisight.dataset_loader import build_datasets                    # noqa: E402
+from medisight.evaluate import confusion_matrix, format_report, per_class_metrics  # noqa: E402
 
-RESULTS_DIR = "results"
+from medisight.paths import RESULTS_DIR  # noqa: E402
 
 
 def score(ears, labels, classes, threshold):

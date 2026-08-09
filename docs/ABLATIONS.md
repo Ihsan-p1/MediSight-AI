@@ -19,7 +19,7 @@ The `Ours` column is one seed. Across seeds:
 | fatigue | 0.6995 +/- 0.0807 | 0.6895 +/- 0.0845 | 0.8165 (+1.45 sd, seed 42) |
 | pain | 0.8974 +/- 0.0377 | 0.8255 +/- 0.0329 | 0.9103 (+0.34 sd, seed 42) |
 
-Run `python experiments/seed_variance.py` for the per-seed detail and for which baseline leads fail to clear the spread.
+Run `python -m experiments.seed_variance` for the per-seed detail and for which baseline leads fail to clear the spread.
 
 ## Ablations (emotion)
 

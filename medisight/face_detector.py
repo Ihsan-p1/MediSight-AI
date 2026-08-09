@@ -19,7 +19,7 @@ from typing import List, Tuple, Optional
 # been run: it establishes that mismatch is costly and that cropping too tight costs
 # about twice as much as too loose (1.309 vs 0.641 per unit), but its peak is an artifact
 # of simulating a looser crop by replicate-padding rather than revealing real content, so
-# it cannot name the correct value. See REPORT.md 4.5. 0.1 stands as a documented choice.
+# it cannot name the correct value. See docs/REPORT.md 4.5. 0.1 stands as a documented choice.
 DEFAULT_FACE_PADDING = 0.1
 
 
@@ -115,7 +115,7 @@ class FaceDetector:
             measurement that compares a vertical distance to a horizontal one -- Eye
             Aspect Ratio above all -- must multiply by (w, h) first, or the result is
             skewed by the frame's aspect ratio and changes with camera resolution.
-            See perclos.py.
+            See medisight/perclos.py.
         """
         # Convert BGR to RGB
         image_rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)

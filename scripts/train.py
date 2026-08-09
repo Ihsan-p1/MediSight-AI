@@ -2,7 +2,7 @@
 Training entry point for MediSight-AI.
 
 Every flag that changes what or how we train is exposed here so the ablation table in
-UPGRADE.md can be produced by `run_sweep.py` without editing code:
+docs/UPGRADE.md can be produced by `scripts/run_sweep.py` without editing code:
 
     --no_aug          turn augmentation off        (ablation A vs B)
     --class_weights   inverse-frequency loss       (ablation B vs C)
@@ -14,6 +14,14 @@ Each run appends per-epoch metrics to results/<tag>_history.csv, writes a curve 
 and drops results/<tag>.json with the final numbers plus the full config. Before this,
 there was no record that training had ever happened.
 """
+
+# Runnable either way: `python -m scripts.train` (documented) or
+# `python scripts/train.py` (habit). The second puts scripts/ on sys.path instead of
+# the repository root, so `medisight` would not import without this.
+import os as _os
+import sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
+
 
 import argparse
 import csv
@@ -28,12 +36,12 @@ import torch.nn as nn
 import torch.optim as optim
 from tqdm import tqdm
 
-from dataset_loader import (class_weights, get_dataloaders,
+from medisight.dataset_loader import (class_weights, get_dataloaders,
                             get_multitask_dataloaders)
-from models import DrowsinessNet, EmotionNet, MultiTaskNet, PainNet
+from medisight.models import DrowsinessNet, EmotionNet, MultiTaskNet, PainNet
 
-RESULTS_DIR = "results"
-CKPT_DIR = "checkpoints"
+from medisight.paths import CHECKPOINTS_DIR, RESULTS_DIR, figure  # noqa: E402
+CKPT_DIR = CHECKPOINTS_DIR
 
 
 def set_seed(seed):
@@ -110,7 +118,7 @@ class HistoryLogger:
         a2.set_xlabel("epoch"); a2.set_ylabel("accuracy"); a2.legend(); a2.grid(alpha=.3)
         fig.suptitle(self.tag)
         fig.tight_layout()
-        out = os.path.join(RESULTS_DIR, f"{self.tag}_curves.png")
+        out = figure(f"{self.tag}_curves.png")
         fig.savefig(out, dpi=120); plt.close(fig)
         print(f"  curves -> {out}")
         return out
@@ -377,7 +385,7 @@ def main():
     clean = result.get("split_is_clean")
     if clean is False or (isinstance(clean, dict) and not all(clean.values())):
         print("\n*** These numbers come from a RANDOM split, not a subject-disjoint one.")
-        print("*** Fix subject_of() in dataset_loader.py before reporting them.\n")
+        print("*** Fix subject_of() in medisight/dataset_loader.py before reporting them.\n")
 
 
 if __name__ == "__main__":

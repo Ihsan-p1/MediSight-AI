@@ -1,7 +1,7 @@
 # MediSight-AI: Project Report
 
 > **Status.** Numbers below are measured, not projected. They come from a single resumable sweep
-> (`run_sweep.py`, 28 recorded steps, 132 min of measured step time on one RTX 3050) plus a
+> (`scripts/run_sweep.py`, 28 recorded steps, 132 min of measured step time on one RTX 3050) plus a
 > four-seed repeat of every final model.
 > `UPGRADE.md` tracks what is fixed, what is verified, and what is still owed.
 
@@ -31,7 +31,7 @@ that a single-run number for it means nothing at all. A third came out of the ba
 drowsiness CNN **loses** to a one-line eye-aspect-ratio threshold, which requires no training
 whatsoever, once that threshold is allowed to calibrate per person — 0.6895 ± 0.0845 against
 **0.7604** (§3.1a). It leads every *global* EAR threshold, by at most 1.07 standard deviations, so
-the verdict turns entirely on whether the baseline may do what `perclos.py` already does at
+the verdict turns entirely on whether the baseline may do what `medisight/perclos.py` already does at
 runtime.
 
 A fourth arrived from re-measuring the one performance claim that had never been re-checked: the
@@ -71,7 +71,7 @@ being compared against. Whatever this project has learned, that is the transfera
 
 ### 2.1 The test set was leaking
 
-`dataset_loader.py` split DDD and CK+ with `random_split` over an `ImageFolder`. DDD is **video
+`medisight/dataset_loader.py` split DDD and CK+ with `random_split` over an `ImageFolder`. DDD is **video
 frames**. Consecutive frames of the same driver are near-identical, so a random split placed
 near-duplicates of every test image into the training set. The model was scored on images it had
 effectively already seen.
@@ -91,7 +91,7 @@ Subject-disjoint split: 98 subjects -> 68 train / 15 val / 15 test (354/78/78 im
 
 Both banners were verified against the real filenames before any training: all 41 793 DDD paths
 parse, yielding 28 subjects (A–Y plus ZA, ZB, ZC), with zero unparsed. Disjointness is asserted in
-`_group_split` and tested in `test_medisight.py`.
+`_group_split` and tested in `tests/test_medisight.py`.
 
 **Emotion is the exception, and is described as such.** FER2013 ships no subject identifiers at
 all, so subject overlap there cannot be checked in either direction. The runs use the official
@@ -128,7 +128,7 @@ the same image; the difference is duration. A per-frame classifier is structural
 telling them apart, which makes `DrowsinessNet`'s architecture a poor fit for its task regardless
 of how well it scores.
 
-`perclos.py` implements Eye Aspect Ratio (Soukupová & Čech, 2016) over the face mesh:
+`medisight/perclos.py` implements Eye Aspect Ratio (Soukupová & Čech, 2016) over the face mesh:
 
 ```
 EAR = (‖p2−p6‖ + ‖p3−p5‖) / (2‖p1−p4‖)
@@ -212,7 +212,7 @@ that driver's own best threshold divided by that driver's own 75th-percentile EA
 needs temporal data — only the frames already collected, grouped by subject.
 
 The percentile is taken over that driver's **open-eye frames**, because that is the denominator the
-runtime path produces: `demo.py` prints *"C - Recalibrate EAR baseline (keep eyes open, then
+runtime path produces: `scripts/demo.py` prints *"C - Recalibrate EAR baseline (keep eyes open, then
 press)"*, and `_maybe_calibrate` takes the 75th percentile of whatever those 60 frames contained. It
 sits above the all-frame percentile, which the closed-eye frames drag down, by between 1.8 % (ZB)
 and 6.4 % (K). Both are tabulated because §3.1's pooled quotient has an all-frame denominator and
@@ -255,7 +255,7 @@ The shipped calibration **bought nothing** — 0.6013 against 0.6094 for not cal
 below on macro-F1 and a whisker above on accuracy, which is to say indistinguishable. The design was
 never the problem: with the ratio measured instead of invented, per-person calibration gains 0.1510
 macro-F1 over the best global threshold and closes 88 % of the distance to a per-driver oracle.
-`perclos.py` now defaults to `DEFAULT_CLOSURE_RATIO = 0.9148`.
+`medisight/perclos.py` now defaults to `DEFAULT_CLOSURE_RATIO = 0.9148`.
 
 The fourth row prices the denominator. 0.9455 is the same fit taken against all-frame percentiles;
 multiplied by the open-eye baseline the tracker measures, it sets every threshold about 3 % high,
@@ -341,7 +341,7 @@ The demo prints "Drowsy 99.7 %". A softmax output is not a probability, and neur
 systematically overconfident (Guo et al., 2017). For an interface that invites a user to act on the
 number, that is an ethical issue as much as a technical one.
 
-`calibrate.py` fits a single temperature scalar on the validation set by LBFGS and reports Expected
+`scripts/calibrate.py` fits a single temperature scalar on the validation set by LBFGS and reports Expected
 Calibration Error before and after, with a reliability diagram. Because dividing logits by a
 positive scalar is monotonic, no prediction can change — calibration costs exactly zero accuracy,
 and a test asserts it.
@@ -370,8 +370,8 @@ baseline that fails to clear the spread.
 
 ## 4. Results
 
-All figures below are on the clean splits described in §2.1. Reproduce with `python run_sweep.py`
-(28 steps, resumable) followed by `python experiments/seed_variance.py`.
+All figures below are on the clean splits described in §2.1. Reproduce with `python -m scripts.run_sweep`
+(28 steps, resumable) followed by `python -m experiments.seed_variance`.
 
 ### 4.1 Headline accuracy, across four seeds
 
@@ -469,7 +469,7 @@ This number has moved three times and it is worth being explicit about why. It w
 "clears comfortably" against a self-calibrated EAR at 0.5093; then "no measurable lead, 0.62 sd"
 against 0.6371; then 1.07 sd against 0.5993; and now negative against 0.7604. The first two moved
 because of the EAR baseline's *sampling*; the last because the baseline was finally allowed to do
-what `perclos.py` was designed to do. The CNN itself never changed. The pattern across all four
+what `medisight/perclos.py` was designed to do. The CNN itself never changed. The pattern across all four
 revisions is the same one: every time the baseline was measured more carefully, it got better.
 
 **The 0.6294 "ceiling" was a ceiling on the wrong thing.** §3.1's exhaustive test-label sweep gives
@@ -622,7 +622,7 @@ of what is there.
 | Robustness sampling draws a class-representative subset | Tested |
 | Sweep resume re-runs on changed command or newer input | Tested |
 
-78 tests, all passing, none requiring a dataset: `python test_medisight.py`.
+78 tests, all passing, none requiring a dataset: `python -m unittest discover tests`.
 
 ### 4.8 Throughput
 

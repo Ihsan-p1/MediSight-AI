@@ -44,8 +44,10 @@ results/sweep_state.json
 results/ear_threshold_raw.json
 
 # --dry_run artifacts: 1 epoch on 2% of the data. They prove the plumbing runs and
-# nothing else, so committing them alongside real results invites misreading.
+# nothing else, so committing them alongside real results invites misreading. Both
+# lines are needed: JSON lands in results/, figures in results/figures/.
 results/*dryrun*
+results/figures/*dryrun*
 
 # System
 Thumbs.db

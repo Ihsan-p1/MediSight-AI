@@ -105,7 +105,7 @@ def _report_subjects(samples, dataset_name):
             print(f"  !!! {n_unparsed} files matched no subject pattern at all")
         print(f"  !!! Sample filenames: {', '.join(sample_names)}")
         print(f"  !!! Falling back to RANDOM split -- TEST NUMBERS FROM THIS RUN ARE LEAKED")
-        print(f"  !!! Fix subject_of() in dataset_loader.py before trusting any result.")
+        print(f"  !!! Fix subject_of() in medisight/dataset_loader.py before trusting any result.")
         print("  " + "!" * 68)
         print("")
 

@@ -20,7 +20,7 @@ Two things the spread is for:
   2. Checking whether a gap over a baseline actually clears the run-to-run spread.
      A 0.10 lead means nothing when the standard deviation is 0.08.
 
-Usage: python experiments/seed_variance.py [--tasks emotion fatigue pain]
+Usage: python -m experiments.seed_variance [--tasks emotion fatigue pain]
 """
 
 import argparse
@@ -30,7 +30,9 @@ import os
 import statistics
 import sys
 
-RESULTS_DIR = "results"
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from medisight.paths import RESULTS_DIR  # noqa: E402
 
 # The shipped run is tagged with the bare task name; the extra seeds carry a suffix.
 SEED_TAGS = ["", "_s1", "_s2", "_s3"]

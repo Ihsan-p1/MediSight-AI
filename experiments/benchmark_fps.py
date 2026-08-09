@@ -34,9 +34,9 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from medisight_ai import MediSightAI                  # noqa: E402
+from medisight.medisight_ai import MediSightAI                  # noqa: E402
 
-RESULTS_DIR = "results"
+from medisight.paths import RESULTS_DIR  # noqa: E402
 
 
 def load_face(data_root, width, height, face_fraction=0.6):
@@ -94,7 +94,7 @@ def main():
     frame, src = load_face(args.data_root, args.width, args.height)
     if frame is None:
         print(f"No face image found under {args.data_root}/fatigue. "
-              "Run download_datasets.py and preprocess_data.py first.")
+              "Run scripts/download_datasets.py and scripts/preprocess_data.py first.")
         return 1
 
     import torch

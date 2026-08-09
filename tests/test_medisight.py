@@ -1,8 +1,9 @@
 """
 Test suite for MediSight-AI.
 
-    python test_medisight.py            # everything that needs no dataset
-    python test_medisight.py -v         # with per-test output
+    python -m pytest tests            # if pytest is installed
+    python -m unittest discover tests # stdlib only, no extra dependency
+    python tests/test_medisight.py -v # direct, with per-test output
 
 Everything here runs on CPU against synthetic fixtures in a temp directory. No
 downloads, no GPU, no MediaPipe, no trained checkpoints. That is deliberate: these
@@ -13,7 +14,7 @@ The tests that matter most are the ones guarding invariants that are easy to bre
 silent when broken:
 
   * EAR invariance to frame aspect ratio -- guards the denormalization fix. Delete the
-    `* (w, h)` in perclos.py and this test goes red. Without it the bug is invisible:
+    `* (w, h)` in medisight/perclos.py and this test goes red. Without it the bug is invisible:
     the demo still runs, the numbers are just quietly wrong and resolution-dependent.
   * Subject-disjoint splitting -- guards against the test-set leak that produced the
     99.97% fatigue figure.
@@ -29,13 +30,32 @@ import tempfile
 import time
 import unittest
 
-import numpy as np
-import torch
+# Runnable as `python tests/test_medisight.py` as well as through a discovery runner.
+# Run directly, sys.path[0] is tests/, so the repository root has to be added by hand.
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import numpy as np                                          # noqa: E402
+import torch                                                # noqa: E402
+
+from medisight.paths import ROOT, results                    # noqa: E402
 
 
 # =============================================================
 # Fixtures
 # =============================================================
+
+def source(relpath):
+    """
+    Read one of this repository's own source files.
+
+    Anchored to the repository root rather than the working directory: several tests
+    below assert on the *text* of a module -- that a BGR->RGB conversion is still there,
+    that a contiguous slice has not come back -- and a relative open() would make them
+    pass vacuously by raising the wrong error, or fail for anyone running the suite from
+    somewhere other than the root.
+    """
+    with open(os.path.join(ROOT, relpath), encoding="utf-8") as f:
+        return f.read()
 
 def synth_eye_landmarks(openness, w=640, h=480, cx=0.5, cy=0.5, half_w_norm=0.06):
     """
@@ -46,7 +66,7 @@ def synth_eye_landmarks(openness, w=640, h=480, cx=0.5, cy=0.5, half_w_norm=0.06
     situation the real code faces. A correct EAR implementation recovers `openness`
     regardless of w and h; an implementation that forgets to denormalize does not.
     """
-    from perclos import LEFT_EYE_EAR_IDX, RIGHT_EYE_EAR_IDX
+    from medisight.perclos import LEFT_EYE_EAR_IDX, RIGHT_EYE_EAR_IDX
 
     lm = np.zeros((478, 3))
     half_w_px = half_w_norm * w
@@ -115,7 +135,7 @@ class FixtureCase(unittest.TestCase):
 class TestEAR(unittest.TestCase):
 
     def test_open_eye_greater_than_closed(self):
-        from perclos import eye_aspect_ratio
+        from medisight.perclos import eye_aspect_ratio
         open_ear = eye_aspect_ratio(synth_eye_landmarks(0.35), 640, 480)
         closed_ear = eye_aspect_ratio(synth_eye_landmarks(0.02), 640, 480)
         self.assertGreater(open_ear, closed_ear)
@@ -123,7 +143,7 @@ class TestEAR(unittest.TestCase):
                            "open and closed EAR should be clearly separated")
 
     def test_ear_matches_constructed_ratio(self):
-        from perclos import eye_aspect_ratio
+        from medisight.perclos import eye_aspect_ratio
         for openness in (0.05, 0.15, 0.25, 0.35):
             got = eye_aspect_ratio(synth_eye_landmarks(openness), 640, 480)
             self.assertAlmostEqual(got, openness, places=6)
@@ -136,7 +156,7 @@ class TestEAR(unittest.TestCase):
         same EAR. Normalized coordinates stretch differently at each aspect ratio, so
         an implementation that skips the `* (w, h)` step fails this by a wide margin.
         """
-        from perclos import eye_aspect_ratio
+        from medisight.perclos import eye_aspect_ratio
         a = eye_aspect_ratio(synth_eye_landmarks(0.28, w=640, h=480), 640, 480)
         b = eye_aspect_ratio(synth_eye_landmarks(0.28, w=1280, h=720), 1280, 720)
         c = eye_aspect_ratio(synth_eye_landmarks(0.28, w=800, h=800), 800, 800)
@@ -144,7 +164,7 @@ class TestEAR(unittest.TestCase):
         self.assertAlmostEqual(a, c, places=6)
 
     def test_single_eye_selection(self):
-        from perclos import LEFT_EYE_EAR_IDX, RIGHT_EYE_EAR_IDX, eye_aspect_ratio
+        from medisight.perclos import LEFT_EYE_EAR_IDX, RIGHT_EYE_EAR_IDX, eye_aspect_ratio
         lm = synth_eye_landmarks(0.3)
         left = eye_aspect_ratio(lm, 640, 480, indices=LEFT_EYE_EAR_IDX)
         right = eye_aspect_ratio(lm, 640, 480, indices=RIGHT_EYE_EAR_IDX)
@@ -152,11 +172,11 @@ class TestEAR(unittest.TestCase):
         self.assertAlmostEqual(right, 0.3, places=6)
 
     def test_degenerate_landmarks_do_not_crash(self):
-        from perclos import eye_aspect_ratio
+        from medisight.perclos import eye_aspect_ratio
         self.assertEqual(eye_aspect_ratio(np.zeros((478, 3)), 640, 480), 0.0)
 
     def test_rejects_too_few_landmarks(self):
-        from perclos import eye_aspect_ratio
+        from medisight.perclos import eye_aspect_ratio
         with self.assertRaises(ValueError):
             eye_aspect_ratio(np.zeros((68, 2)), 640, 480)
 
@@ -164,7 +184,7 @@ class TestEAR(unittest.TestCase):
 class TestPerclos(unittest.TestCase):
 
     def _tracker(self, **kw):
-        from perclos import PerclosTracker
+        from medisight.perclos import PerclosTracker
         return PerclosTracker(window_seconds=10.0, calibration_frames=30, **kw)
 
     def test_all_closed_window_is_one(self):
@@ -202,7 +222,7 @@ class TestPerclos(unittest.TestCase):
             t.update(0.40, timestamp=i / 30.0)     # a wide-eyed person
         self.assertTrue(t.is_calibrated)
         self.assertAlmostEqual(t.baseline_ear, 0.40, places=3)
-        from perclos import DEFAULT_CLOSURE_RATIO
+        from medisight.perclos import DEFAULT_CLOSURE_RATIO
         self.assertAlmostEqual(t.threshold, DEFAULT_CLOSURE_RATIO * 0.40, places=3)
 
     def test_calibration_is_robust_to_blinks(self):
@@ -257,7 +277,7 @@ class TestPerclos(unittest.TestCase):
         self.assertFalse(t.state()["drowsy"])
 
     def test_classify_frame(self):
-        from perclos import classify_frame
+        from medisight.perclos import classify_frame
         self.assertEqual(classify_frame(0.05, 0.21), "Drowsy")
         self.assertEqual(classify_frame(0.33, 0.21), "Non Drowsy")
 
@@ -269,9 +289,9 @@ class TestPerclos(unittest.TestCase):
         percentile, which scored 0.6013 macro-F1 on the test drivers against 0.6094 for not
         calibrating at all; and 0.9455, the same per-person fit taken against an all-frame
         percentile, which sets thresholds ~3 % high and scores 0.7310 against 0.7604.
-        See experiments/perclos_ratio.py and UPGRADE.md 4.3.
+        See experiments/perclos_ratio.py and docs/UPGRADE.md 4.3.
         """
-        from perclos import DEFAULT_CLOSURE_RATIO, PerclosTracker
+        from medisight.perclos import DEFAULT_CLOSURE_RATIO, PerclosTracker
         self.assertAlmostEqual(DEFAULT_CLOSURE_RATIO, 0.9148, places=4)
         self.assertEqual(PerclosTracker().closure_ratio, DEFAULT_CLOSURE_RATIO)
 
@@ -286,10 +306,10 @@ class TestPerclos(unittest.TestCase):
         """
         import json
         import os
-        from perclos import DEFAULT_CLOSURE_RATIO
-        if not os.path.exists("results/perclos_ratio.json"):
+        from medisight.perclos import DEFAULT_CLOSURE_RATIO
+        if not os.path.exists(results("perclos_ratio.json")):
             self.skipTest("results/perclos_ratio.json not present -- run the experiment")
-        m = json.load(open("results/perclos_ratio.json"))
+        m = json.load(open(results("perclos_ratio.json")))
         self.assertEqual(m["open_eye_class"], "Non Drowsy")
         self.assertAlmostEqual(m["fitted_ratio"], DEFAULT_CLOSURE_RATIO, places=4)
         self.assertNotAlmostEqual(m["fitted_ratio_all_frames"], DEFAULT_CLOSURE_RATIO,
@@ -374,11 +394,11 @@ class TestPooledVersusPerPersonRatio(unittest.TestCase):
         """
         import json
         import os
-        for path in ("results/ear_threshold.json", "results/perclos_ratio.json"):
-            if not os.path.exists(path):
-                self.skipTest(f"{path} not present -- run the experiment first")
-        pooled = json.load(open("results/ear_threshold.json"))
-        per_person = json.load(open("results/perclos_ratio.json"))
+        for name in ("ear_threshold.json", "perclos_ratio.json"):
+            if not os.path.exists(results(name)):
+                self.skipTest(f"results/{name} not present -- run the experiment first")
+        pooled = json.load(open(results("ear_threshold.json")))
+        per_person = json.load(open(results("perclos_ratio.json")))
 
         self.assertIn("implied_pooled_ratio_val", pooled)
         self.assertIn("implied_pooled_ratio_test", pooled)
@@ -432,29 +452,29 @@ class TestPooledVersusPerPersonRatio(unittest.TestCase):
 class TestSubjectParsing(unittest.TestCase):
 
     def test_ckplus_filenames(self):
-        from dataset_loader import subject_of
+        from medisight.dataset_loader import subject_of
         self.assertEqual(subject_of("data/pain/processed_proxy/disgust/S010_006_00000017.png"),
                          "S010")
         self.assertEqual(subject_of("S125_003_00000012.png"), "S125")
 
     def test_ddd_style_alpha_prefix(self):
-        from dataset_loader import subject_of
+        from medisight.dataset_loader import subject_of
         self.assertEqual(subject_of("data/fatigue/Drowsy/A0001.png"), "A")
         self.assertEqual(subject_of("data/fatigue/Non Drowsy/b0042.png"), "B")
 
     def test_subject_directory(self):
-        from dataset_loader import subject_of
+        from medisight.dataset_loader import subject_of
         self.assertEqual(subject_of("data/x/subject_07/happy/img12.png"), "07")
 
     def test_class_folder_is_not_mistaken_for_subject(self):
         """'Drowsy' and 'surprise' are class names, not subject ids."""
-        from dataset_loader import subject_of
+        from medisight.dataset_loader import subject_of
         self.assertNotIn(subject_of("data/fatigue/Drowsy/A0001.png"), ("DROWSY", "D0"))
         self.assertEqual(subject_of("data/pain/processed_proxy/surprise/S011_1_2.png"),
                          "S011")
 
     def test_unparseable_returns_none(self):
-        from dataset_loader import subject_of
+        from medisight.dataset_loader import subject_of
         self.assertIsNone(subject_of("data/fatigue/Drowsy/frame_0001.png"))
         self.assertIsNone(subject_of("data/x/y/12345.png"))
 
@@ -462,7 +482,7 @@ class TestSubjectParsing(unittest.TestCase):
 class TestSplitIntegrity(FixtureCase):
 
     def test_fatigue_split_is_subject_disjoint(self):
-        from dataset_loader import build_datasets, subject_of
+        from medisight.dataset_loader import build_datasets, subject_of
         tr, va, te, classes, clean = build_datasets("fatigue", self.root, augment=False)
         self.assertTrue(clean, "subject parsing should succeed on the DDD-style fixture")
 
@@ -476,7 +496,7 @@ class TestSplitIntegrity(FixtureCase):
         self.assertTrue(s_tr and s_va and s_te, "every split must be non-empty")
 
     def test_pain_split_is_subject_disjoint(self):
-        from dataset_loader import build_datasets, subject_of
+        from medisight.dataset_loader import build_datasets, subject_of
         tr, va, te, _, clean = build_datasets("pain", self.root, augment=False)
         self.assertTrue(clean)
         sets = [{subject_of(d.base.samples[i][0]) for i in d.indices}
@@ -486,13 +506,13 @@ class TestSplitIntegrity(FixtureCase):
         self.assertFalse(sets[1] & sets[2])
 
     def test_split_is_deterministic(self):
-        from dataset_loader import build_datasets
+        from medisight.dataset_loader import build_datasets
         a = build_datasets("fatigue", self.root, augment=False)[0].indices
         b = build_datasets("fatigue", self.root, augment=False)[0].indices
         self.assertEqual(a, b, "splits must be reproducible across runs")
 
     def test_no_sample_appears_twice(self):
-        from dataset_loader import build_datasets
+        from medisight.dataset_loader import build_datasets
         tr, va, te, _, _ = build_datasets("fatigue", self.root, augment=False)
         allidx = list(tr.indices) + list(va.indices) + list(te.indices)
         self.assertEqual(len(allidx), len(set(allidx)))
@@ -502,7 +522,7 @@ class TestSplitIntegrity(FixtureCase):
         If subject parsing fails, the split must be marked unclean rather than
         silently pretending to be subject-disjoint.
         """
-        from dataset_loader import build_datasets
+        from medisight.dataset_loader import build_datasets
         from PIL import Image
         tmp = tempfile.mkdtemp(prefix="medisight_dirty_")
         try:
@@ -519,7 +539,7 @@ class TestSplitIntegrity(FixtureCase):
             shutil.rmtree(tmp, ignore_errors=True)
 
     def test_emotion_uses_official_test_folder(self):
-        from dataset_loader import build_datasets
+        from medisight.dataset_loader import build_datasets
         tr, va, te, classes, clean = build_datasets("emotion", self.root, augment=False)
         self.assertTrue(clean)
         self.assertEqual(len(classes), 7)
@@ -527,7 +547,7 @@ class TestSplitIntegrity(FixtureCase):
         self.assertGreater(len(te), 0)
 
     def test_subsample_shrinks_train_only(self):
-        from dataset_loader import build_datasets
+        from medisight.dataset_loader import build_datasets
         full = build_datasets("emotion", self.root, augment=False)
         sub = build_datasets("emotion", self.root, augment=False, subsample=0.5)
         self.assertLess(len(sub[0]), len(full[0]))
@@ -542,7 +562,7 @@ class TestSplitIntegrity(FixtureCase):
 class TestClassWeights(FixtureCase):
 
     def test_rare_class_gets_more_weight(self):
-        from dataset_loader import build_datasets, class_weights
+        from medisight.dataset_loader import build_datasets, class_weights
         tr, _, _, classes, _ = build_datasets("emotion", self.root, augment=False)
         w = class_weights(tr, len(classes))
         self.assertEqual(len(w), 7)
@@ -556,13 +576,13 @@ class TestClassWeights(FixtureCase):
         Keeps the loss scale constant when weighting is toggled, so the augmentation
         ablation is not confounded by an effective learning-rate change.
         """
-        from dataset_loader import build_datasets, class_weights
+        from medisight.dataset_loader import build_datasets, class_weights
         tr, _, _, classes, _ = build_datasets("emotion", self.root, augment=False)
         w = class_weights(tr, len(classes))
         self.assertAlmostEqual(w.mean().item(), 1.0, places=5)
 
     def test_balanced_data_gives_flat_weights(self):
-        from dataset_loader import build_datasets, class_weights
+        from medisight.dataset_loader import build_datasets, class_weights
         tr, _, _, classes, _ = build_datasets("pain", self.root, augment=False)
         w = class_weights(tr, len(classes))
         self.assertLess(w.std().item(), 0.5,
@@ -576,7 +596,7 @@ class TestClassWeights(FixtureCase):
 class TestModels(unittest.TestCase):
 
     def test_existing_model_shapes(self):
-        from models import DrowsinessNet, EmotionNet, PainNet
+        from medisight.models import DrowsinessNet, EmotionNet, PainNet
         gray = torch.randn(2, 1, 48, 48)
         rgb = torch.randn(2, 3, 224, 224)
         self.assertEqual(EmotionNet()(gray).shape, (2, 7))
@@ -584,7 +604,7 @@ class TestModels(unittest.TestCase):
         self.assertEqual(DrowsinessNet(pretrained=False)(rgb).shape, (2, 2))
 
     def test_multitask_returns_three_heads(self):
-        from models import MultiTaskNet
+        from medisight.models import MultiTaskNet
         m = MultiTaskNet(pretrained=False)
         out = m(torch.randn(2, 3, 224, 224))
         self.assertEqual(out["emotion"].shape, (2, 7))
@@ -592,7 +612,7 @@ class TestModels(unittest.TestCase):
         self.assertEqual(out["pain"].shape, (2, 3))
 
     def test_multitask_single_head(self):
-        from models import MultiTaskNet
+        from medisight.models import MultiTaskNet
         m = MultiTaskNet(pretrained=False)
         self.assertEqual(m(torch.randn(2, 3, 224, 224), task="pain").shape, (2, 3))
 
@@ -601,7 +621,7 @@ class TestModels(unittest.TestCase):
         The point of the whole exercise: one representation, not three. If the heads
         did not share an encoder this would be three models in a trenchcoat.
         """
-        from models import MultiTaskNet
+        from medisight.models import MultiTaskNet
         m = MultiTaskNet(pretrained=False)
         enc = {id(p) for p in m.encoder.parameters()}
         for task in ("emotion", "fatigue", "pain"):
@@ -613,7 +633,7 @@ class TestModels(unittest.TestCase):
         self.assertEqual(feats.shape, (2, m.feat_dim))
 
     def test_multitask_is_smaller_than_three_separate_models(self):
-        from models import DrowsinessNet, EmotionNet, MultiTaskNet, PainNet
+        from medisight.models import DrowsinessNet, EmotionNet, MultiTaskNet, PainNet
         mt = sum(p.numel() for p in MultiTaskNet(pretrained=False).parameters())
         sep = sum(sum(p.numel() for p in m.parameters())
                   for m in (EmotionNet(), DrowsinessNet(pretrained=False), PainNet()))
@@ -622,7 +642,7 @@ class TestModels(unittest.TestCase):
 
     def test_multitask_gradient_reaches_shared_encoder(self):
         """A pain batch must update the encoder, not just the pain head."""
-        from models import MultiTaskNet
+        from medisight.models import MultiTaskNet
         m = MultiTaskNet(pretrained=False)
         out = m(torch.randn(2, 3, 224, 224), task="pain")
         out.sum().backward()
@@ -641,7 +661,7 @@ class TestModels(unittest.TestCase):
 class TestRoundRobin(FixtureCase):
 
     def test_yields_batches_from_every_task(self):
-        from dataset_loader import get_multitask_dataloaders
+        from medisight.dataset_loader import get_multitask_dataloaders
         train, val, test, meta = get_multitask_dataloaders(
             self.root, batch_size=4, num_workers=0, pin_memory=False)
         seen = set()
@@ -654,7 +674,7 @@ class TestRoundRobin(FixtureCase):
         self.assertEqual(seen, {"emotion", "fatigue", "pain"})
 
     def test_labels_stay_within_each_head(self):
-        from dataset_loader import get_multitask_dataloaders
+        from medisight.dataset_loader import get_multitask_dataloaders
         train, _, _, meta = get_multitask_dataloaders(
             self.root, batch_size=4, num_workers=0, pin_memory=False)
         limits = {"emotion": 7, "fatigue": 2, "pain": 3}
@@ -665,8 +685,8 @@ class TestRoundRobin(FixtureCase):
                 break
 
     def test_trains_one_step_end_to_end(self):
-        from dataset_loader import get_multitask_dataloaders
-        from models import MultiTaskNet
+        from medisight.dataset_loader import get_multitask_dataloaders
+        from medisight.models import MultiTaskNet
         train, _, _, _ = get_multitask_dataloaders(
             self.root, batch_size=2, num_workers=0, pin_memory=False)
         m = MultiTaskNet(pretrained=False)
@@ -689,7 +709,7 @@ class TestRoundRobin(FixtureCase):
 class TestMetrics(unittest.TestCase):
 
     def test_confusion_matrix_and_per_class(self):
-        from evaluate import confusion_matrix, per_class_metrics
+        from medisight.evaluate import confusion_matrix, per_class_metrics
         y_true = np.array([0, 0, 1, 1, 2, 2])
         y_pred = np.array([0, 1, 1, 1, 2, 0])
         cm = confusion_matrix(y_true, y_pred, 3)
@@ -704,7 +724,7 @@ class TestMetrics(unittest.TestCase):
         The reason per-class metrics exist: a model that never predicts the rare class
         keeps a high accuracy but must lose macro-F1.
         """
-        from evaluate import confusion_matrix, per_class_metrics
+        from medisight.evaluate import confusion_matrix, per_class_metrics
         y_true = np.array([0] * 95 + [1] * 5)
         y_pred = np.array([0] * 100)                 # never predicts class 1
         m = per_class_metrics(confusion_matrix(y_true, y_pred, 2), ["common", "rare"])
@@ -725,14 +745,14 @@ class TestCalibration(unittest.TestCase):
         return torch.tensor(z, dtype=torch.float32), torch.tensor(y)
 
     def test_ece_of_perfect_calibration_is_low(self):
-        from calibrate import expected_calibration_error
+        from scripts.calibrate import expected_calibration_error
         probs = np.tile([[0.5, 0.5]], (1000, 1))
         labels = np.array([0, 1] * 500)
         ece, _ = expected_calibration_error(probs, labels)
         self.assertLess(ece, 0.02)
 
     def test_ece_detects_overconfidence(self):
-        from calibrate import expected_calibration_error
+        from scripts.calibrate import expected_calibration_error
         probs = np.tile([[0.99, 0.01]], (1000, 1))
         labels = np.array([0] * 600 + [1] * 400)     # 60% right, claims 99%
         ece, _ = expected_calibration_error(probs, labels)
@@ -740,7 +760,7 @@ class TestCalibration(unittest.TestCase):
 
     def test_temperature_scaling_reduces_ece(self):
         import torch.nn.functional as F
-        from calibrate import (apply_temperature, expected_calibration_error,
+        from scripts.calibrate import (apply_temperature, expected_calibration_error,
                                fit_temperature)
         z, y = self._overconfident()
         half = len(y) // 2
@@ -757,14 +777,14 @@ class TestCalibration(unittest.TestCase):
         The claim that calibration is free. Dividing by a positive scalar is monotonic,
         so no prediction may change -- and therefore accuracy cannot change.
         """
-        from calibrate import apply_temperature
+        from scripts.calibrate import apply_temperature
         z, y = self._overconfident()
         for T in (0.5, 1.5, 2.7, 10.0):
             self.assertTrue(torch.equal(z.argmax(1), apply_temperature(z, T).argmax(1)),
                             f"argmax changed at T={T}")
 
     def test_temperature_is_positive(self):
-        from calibrate import fit_temperature
+        from scripts.calibrate import fit_temperature
         z, y = self._overconfident()
         self.assertGreater(fit_temperature(z, y), 0.0)
 
@@ -775,24 +795,20 @@ class TestCalibration(unittest.TestCase):
 
 class TestCropSensitivity(unittest.TestCase):
 
-    def setUp(self):
-        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                        "experiments"))
-
     def test_zero_padding_is_identity(self):
-        from crop_sensitivity import rescale_crop
+        from experiments.crop_sensitivity import rescale_crop
         x = torch.randn(3, 48, 48)
         self.assertTrue(torch.equal(rescale_crop(x, 0.0), x))
 
     def test_output_shape_preserved(self):
-        from crop_sensitivity import rescale_crop
+        from experiments.crop_sensitivity import rescale_crop
         x = torch.randn(1, 48, 48)
         for p in (-0.2, -0.1, 0.1, 0.3):
             self.assertEqual(rescale_crop(x, p).shape, x.shape,
                              f"padding {p} changed the tensor shape")
 
     def test_zoom_in_magnifies_centre(self):
-        from crop_sensitivity import rescale_crop
+        from experiments.crop_sensitivity import rescale_crop
         x = torch.zeros(1, 48, 48)
         x[0, 22:26, 22:26] = 1.0                    # small central square
         zoomed = rescale_crop(x, -0.25)
@@ -800,7 +816,7 @@ class TestCropSensitivity(unittest.TestCase):
                            "cropping in then resizing back should enlarge the centre")
 
     def test_extreme_crop_raises(self):
-        from crop_sensitivity import rescale_crop
+        from experiments.crop_sensitivity import rescale_crop
         with self.assertRaises(ValueError):
             rescale_crop(torch.randn(1, 48, 48), -0.5)
 
@@ -812,7 +828,7 @@ class TestCropSensitivity(unittest.TestCase):
 class TestBaselines(FixtureCase):
 
     def test_numpy_hog_shape_and_determinism(self):
-        from baselines import hog_numpy
+        from medisight.baselines import hog_numpy
         img = np.random.default_rng(0).integers(0, 255, (64, 64)).astype(np.float64)
         f1 = hog_numpy(img)
         f2 = hog_numpy(img)
@@ -822,21 +838,21 @@ class TestBaselines(FixtureCase):
 
     def test_numpy_hog_responds_to_orientation(self):
         """Horizontal and vertical edges must not produce the same descriptor."""
-        from baselines import hog_numpy
+        from medisight.baselines import hog_numpy
         horiz = np.zeros((64, 64)); horiz[32:, :] = 255
         vert = np.zeros((64, 64)); vert[:, 32:] = 255
         self.assertFalse(np.allclose(hog_numpy(horiz), hog_numpy(vert)))
 
     def test_hog_blocks_are_normalised(self):
-        from baselines import hog_numpy
+        from medisight.baselines import hog_numpy
         img = np.random.default_rng(1).integers(0, 255, (64, 64)).astype(np.float64)
         f = hog_numpy(img)
         self.assertTrue((f >= 0).all())
         self.assertLessEqual(f.max(), 1.0 + 1e-9)
 
     def test_majority_baseline_predicts_one_class(self):
-        from baselines import baseline_majority
-        from dataset_loader import build_datasets
+        from medisight.baselines import baseline_majority
+        from medisight.dataset_loader import build_datasets
         tr, _, te, classes, _ = build_datasets("pain", self.root, augment=False)
         y_true, y_pred, info = baseline_majority(tr, te, classes)
         self.assertEqual(len(set(y_pred.tolist())), 1)
@@ -850,7 +866,7 @@ class TestBaselines(FixtureCase):
         because their stds differ, so the robustness table compared perturbations 2.2x
         apart in strength under one label.
         """
-        from evaluate import _brightness, _norm_stats
+        from medisight.evaluate import _brightness, _norm_stats
 
         for task in ("emotion", "fatigue"):
             mean, std = _norm_stats(task)
@@ -865,7 +881,7 @@ class TestBaselines(FixtureCase):
         test set from the models. ImageFolder sorts by class and the split hands out
         whole subjects, so a contiguous head is one subject with a skewed class balance.
         """
-        from baselines import subsample_indices
+        from medisight.baselines import subsample_indices
 
         class FakeDS:
             def __len__(self):
@@ -893,7 +909,7 @@ class TestBaselines(FixtureCase):
         as Drowsy -- dropping them or defaulting them to the positive class both flatter
         the baseline. Class order is read from `classes`, not assumed.
         """
-        from baselines import ear_predictions
+        from medisight.baselines import ear_predictions
         classes = ["Drowsy", "Non Drowsy"]
         pred = ear_predictions([0.10, 0.30, None], classes, threshold=0.21)
         self.assertEqual(pred.tolist(), [0, 1, 1])
@@ -908,7 +924,7 @@ class TestBaselines(FixtureCase):
         and silently drop majority / hog_svm / resnet18 from the report tables.
         """
         import json
-        import baselines as B
+        from medisight import baselines as B
 
         tmp = tempfile.mkdtemp()
         old_dir = B.RESULTS_DIR
@@ -937,7 +953,7 @@ class TestInferenceWiring(unittest.TestCase):
         training used RGB. Without an explicit conversion every prediction is made on
         channel-swapped input.
         """
-        src = open("medisight_ai.py").read()
+        src = source("medisight/medisight_ai.py")
         self.assertIn("cv2.cvtColor(face_roi, cv2.COLOR_BGR2RGB)", src,
                       "the BGR->RGB conversion has gone missing from process_frame")
         head = src.split("def _predict_emotion")[0]
@@ -945,18 +961,18 @@ class TestInferenceWiring(unittest.TestCase):
                          "predictions must be fed the converted RGB crop, not the BGR one")
 
     def test_landmark_docstring_says_478(self):
-        src = open("face_detector.py").read()
+        src = source("medisight/face_detector.py")
         self.assertIn("478", src)
         self.assertNotIn("Extract 468 facial landmarks", src)
 
     def test_perclos_is_wired_into_pipeline(self):
-        src = open("medisight_ai.py").read()
+        src = source("medisight/medisight_ai.py")
         for token in ("PerclosTracker", "eye_aspect_ratio", "enable_perclos",
                       "recalibrate_perclos"):
-            self.assertIn(token, src, f"{token} missing from medisight_ai.py")
+            self.assertIn(token, src, f"{token} missing from medisight/medisight_ai.py")
 
     def test_demo_exposes_recalibrate_hotkey(self):
-        src = open("demo.py").read()
+        src = source("scripts/demo.py")
         self.assertIn("recalibrate_perclos", src)
         self.assertIn("ord('c')", src)
 
@@ -984,7 +1000,7 @@ class TestRobustnessSubset(unittest.TestCase):
                                delta=0.05)
 
     def test_sweep_does_not_slice_a_contiguous_range(self):
-        src = open("evaluate.py").read()
+        src = source("medisight/evaluate.py")
         self.assertNotIn("Subset(dataset, range(limit))", src,
                          "robustness_sweep is back to a class-sorted contiguous head")
         self.assertIn("randperm", src)
@@ -999,7 +1015,7 @@ class TestSweepResume(unittest.TestCase):
     """
 
     def setUp(self):
-        import run_sweep
+        from scripts import run_sweep
         self.rs = run_sweep
         self.tmp = tempfile.mkdtemp()
         # run() calls save_state(), which writes to the real results dir.
@@ -1042,7 +1058,7 @@ def main():
     if result.wasSuccessful():
         print(f"All {result.testsRun} tests passed.")
         print("\nNote: these cover logic that needs no dataset. Accuracy numbers still")
-        print("require Stage 0 and Stage 3 on a machine with the data -- see UPGRADE.md.")
+        print("require Stage 0 and Stage 3 on a machine with the data -- see docs/UPGRADE.md.")
     else:
         print(f"{len(result.failures)} failures, {len(result.errors)} errors "
               f"out of {result.testsRun} tests.")

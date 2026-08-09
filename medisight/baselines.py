@@ -36,10 +36,10 @@ import numpy as np
 import torch
 from tqdm import tqdm
 
-from dataset_loader import build_datasets
-from evaluate import confusion_matrix, format_report, per_class_metrics
+from medisight.dataset_loader import build_datasets
+from medisight.evaluate import confusion_matrix, format_report, per_class_metrics
 
-RESULTS_DIR = "results"
+from medisight.paths import RESULTS_DIR  # noqa: E402
 
 
 def subsample_indices(dataset, limit, seed=0):
@@ -246,11 +246,11 @@ def collect_ears(ds, limit=None, desc="EAR"):
     Raises RuntimeError if MediaPipe is unavailable, so callers can report the reason.
     """
     try:
-        from face_detector import FaceDetector
+        from medisight.face_detector import FaceDetector
     except Exception as e:
         raise RuntimeError(f"face_detector unavailable: {e}") from e
 
-    from perclos import eye_aspect_ratio
+    from medisight.perclos import eye_aspect_ratio
 
     try:
         detector = FaceDetector()
@@ -306,12 +306,12 @@ def baseline_ear(test_ds, classes, threshold=None, calibrate_ratio=0.75,
 
     Only the SINGLE-FRAME threshold is scored here. PERCLOS is a temporal measure and
     the test frames are unordered, so it cannot be evaluated on this split -- see
-    UPGRADE.md 4.3.
+    docs/UPGRADE.md 4.3.
 
     `calibrate_ratio` stays at 0.75 and is deliberately NOT `perclos.DEFAULT_CLOSURE_RATIO`.
     It multiplies a percentile taken over the whole split being scored, which is a pooled
     quantity; the tracker's constant multiplies one person's own percentile. This path
-    exists to reproduce the self-calibrating row in UPGRADE.md 4.3 (0.5679), which is the
+    exists to reproduce the self-calibrating row in docs/UPGRADE.md 4.3 (0.5679), which is the
     worst option there and the source of an earlier wrong conclusion. Changing the number
     would silently change what that row means. See experiments/perclos_ratio.py.
     """
@@ -438,7 +438,7 @@ def main():
                 # the explicit flag -- see --ear_calibrate.
                 thr = args.ear_threshold
                 if thr is None and not args.ear_calibrate:
-                    from perclos import DEFAULT_EAR_THRESHOLD
+                    from medisight.perclos import DEFAULT_EAR_THRESHOLD
                     thr = DEFAULT_EAR_THRESHOLD
                 yt, yp, info = baseline_ear(test_ds, classes, data_root=args.data_root,
                                             limit=args.ear_limit, threshold=thr)

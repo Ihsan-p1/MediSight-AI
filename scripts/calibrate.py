@@ -15,11 +15,19 @@ VALIDATION set and divide the logits by it.
 
 One parameter, fitted post-hoc, monotonic in the logits -- so it cannot change any
 argmax and therefore cannot change accuracy by even one sample. It only makes the
-confidences honest. That property is asserted in test_medisight.py.
+confidences honest. That property is asserted in tests/test_medisight.py.
 
 Fitted on validation, never on test. Fitting T on the test set would produce a lovely
 ECE and mean nothing.
 """
+
+# Runnable either way: `python -m scripts.calibrate` (documented) or
+# `python scripts/calibrate.py` (habit). The second puts scripts/ on sys.path instead of
+# the repository root, so `medisight` would not import without this.
+import os as _os
+import sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
+
 
 import argparse
 import json
@@ -29,10 +37,10 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from dataset_loader import build_datasets, get_transforms
-from evaluate import collect_logits, load_model
+from medisight.dataset_loader import build_datasets, get_transforms
+from medisight.evaluate import collect_logits, load_model
 
-RESULTS_DIR = "results"
+from medisight.paths import CHECKPOINTS_DIR, RESULTS_DIR, figure  # noqa: E402
 
 
 def expected_calibration_error(probs, labels, n_bins=15):
@@ -179,7 +187,7 @@ def main():
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     tag = f"multitask_{args.model}" if args.multitask else args.model
     ckpt = args.checkpoint or os.path.join(
-        "checkpoints", f"{'multitask' if args.multitask else args.model}_best.pth")
+        CHECKPOINTS_DIR, f"{'multitask' if args.multitask else args.model}_best.pth")
 
     size = 224 if args.multitask else None
     _, val_ds, test_ds, classes, clean = build_datasets(
@@ -208,7 +216,7 @@ def main():
     os.makedirs(RESULTS_DIR, exist_ok=True)
     reliability_diagram(out["bins_before"], out["bins_after"],
                         out["ece_before"], out["ece_after"],
-                        os.path.join(RESULTS_DIR, f"{tag}_reliability.png"),
+                        figure(f"{tag}_reliability.png"),
                         title=f"{tag} calibration")
 
     out.update({"tag": tag, "task": args.model, "classes": classes,

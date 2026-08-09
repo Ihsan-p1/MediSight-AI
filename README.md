@@ -6,8 +6,8 @@ Real-time multi-modal facial analysis: emotion, drowsiness, and a pain proxy, fr
 > 99.97 % fatigue, 100 % pain) were produced with a **leaked test split** — `random_split` over
 > video frames put near-duplicate frames of the same person in both train and test — so they
 > measured memorisation, not generalisation. On clean subject-disjoint splits the same models
-> score **0.6328 emotion, 0.6995 fatigue, 0.8974 pain** (mean of 4 seeds). `REPORT.md` explains
-> what broke and how it was found; `UPGRADE.md` tracks what remains.
+> score **0.6328 emotion, 0.6995 fatigue, 0.8974 pain** (mean of 4 seeds). [`docs/REPORT.md`](docs/REPORT.md) explains
+> what broke and how it was found; [`docs/UPGRADE.md`](docs/UPGRADE.md) tracks what remains.
 
 ---
 
@@ -56,20 +56,20 @@ pip install -r requirements.txt
 Run the tests. They need no dataset, no GPU and no checkpoints:
 
 ```bash
-python test_medisight.py
+python -m unittest discover tests
 ```
 
 Then check that face detection actually works, because the tests deliberately do not depend on it:
 
 ```bash
-python -c "from face_detector import FaceDetector; FaceDetector(); print('mediapipe OK')"
+python -c "from medisight.face_detector import FaceDetector; FaceDetector(); print('mediapipe OK')"
 ```
 
 ### Dependency constraints
 
 Two pins in `requirements.txt` are load-bearing and easy to break by accident:
 
-- **`mediapipe>=0.10,<0.10.30`.** `face_detector.py` uses the legacy `mp.solutions` API, which was
+- **`mediapipe>=0.10,<0.10.30`.** `medisight/face_detector.py` uses the legacy `mp.solutions` API, which was
   removed somewhere between 0.10.21 and 0.10.35. An earlier comment in this repo claimed the
   removal happened in 1.0; that was wrong, and upgrading past 0.10.30 breaks face detection
   outright.
@@ -87,7 +87,7 @@ anything that pulls protobuf forward (`kaggle`, for one) into that env will rein
 ### Trained models
 
 Checkpoints are not in git. The previously published ones are **not recommended** — they were
-trained on the leaked split and their reported accuracy is not real. Retrain with `run_sweep.py`
+trained on the leaked split and their reported accuracy is not real. Retrain with `scripts/run_sweep.py`
 (below), or download the old ones for reference only:
 <https://drive.google.com/drive/folders/16frUJr765xFHeoHF9Zv8LZpxz71M1frU> → `checkpoints/`.
 
@@ -103,13 +103,13 @@ trained on the leaked split and their reported accuracy is not real. Retrain wit
 ## Data
 
 ```bash
-python download_datasets.py      # needs ~/.kaggle/kaggle.json
-python preprocess_data.py
+python -m scripts.download_datasets      # needs ~/.kaggle/kaggle.json
+python -m scripts.preprocess_data
 ```
 
 `kaggle` is already in `requirements.txt`, so there is no separate install step.
 
-`download_datasets.py` uses the Kaggle **Python API**, not the `kaggle` console script: pip's
+`scripts/download_datasets.py` uses the Kaggle **Python API**, not the `kaggle` console script: pip's
 launcher `.exe` hardcodes the interpreter it was installed against, so a `kaggle` installed under a
 different Python fails with `Unable to create process`. Importing the package always runs in the
 active interpreter.
@@ -123,8 +123,8 @@ active interpreter.
 Then **validate the pipeline before training anything**:
 
 ```bash
-python train.py --model pain    --dry_run
-python train.py --model fatigue --dry_run
+python -m scripts.train --model pain    --dry_run
+python -m scripts.train --model fatigue --dry_run
 ```
 
 Look for this line:
@@ -135,7 +135,7 @@ Subject-disjoint split: 98 subjects -> 68 train / 15 val / 15 test (354/78/78 im
 ```
 
 If you instead see a `WARNING: parsed only N distinct subject ids` banner, `subject_of()` in
-`dataset_loader.py` does not understand that dataset's filenames. **Fix it before training** — the
+`medisight/dataset_loader.py` does not understand that dataset's filenames. **Fix it before training** — the
 banner means the split has fallen back to random, which is exactly the bug that produced the old
 99.97 %. Sample filenames are printed so you can write the pattern.
 
@@ -145,18 +145,18 @@ banner means the split has fallen back to random, which is exactly the bug that 
 
 ```bash
 # One task
-python train.py --model emotion --epochs 15 --class_weights
+python -m scripts.train --model emotion --epochs 15 --class_weights
 
 # Shared-backbone multi-task model
-python train.py --multitask --epochs 15
+python -m scripts.train --multitask --epochs 15
 
 # Everything: validation, baselines, ablations, final runs, calibration, analysis
-python run_sweep.py
+python -m scripts.run_sweep
 ```
 
-`run_sweep.py` is the overnight job. It is resumable — completed steps are recorded in
-`results/sweep_state.json` and skipped on re-run — and it writes `results/ABLATIONS.md` with every
-table filled in. Rehearse the plumbing first with `python run_sweep.py --dry_run` (~2 min).
+`scripts/run_sweep.py` is the overnight job. It is resumable — completed steps are recorded in
+`results/sweep_state.json` and skipped on re-run — and it writes `docs/ABLATIONS.md` with every
+table filled in. Rehearse the plumbing first with `python -m scripts.run_sweep --dry_run` (~2 min).
 
 Useful flags: `--no_aug`, `--class_weights`, `--arch resnet18`, `--subsample 0.3`, `--dry_run`.
 
@@ -165,13 +165,13 @@ Useful flags: `--no_aug`, `--class_weights`, `--arch resnet18`, `--subsample 0.3
 ## Evaluation
 
 ```bash
-python evaluate.py --model emotion --robustness   # per-class metrics, confusion matrix, error grid
-python baselines.py --model fatigue               # majority / HOG+SVM / ResNet18 / EAR
-python calibrate.py --model emotion               # temperature scaling, ECE, reliability diagram
-python experiments/crop_sensitivity.py            # is padding=0.1 right?
-python experiments/ear_threshold.py               # fit one global EAR threshold on val, score on test
-python experiments/perclos_ratio.py               # fit the per-person closure ratio on val drivers
-python experiments/benchmark_fps.py               # end-to-end throughput, per stage
+python -m medisight.evaluate --model emotion --robustness   # per-class metrics, confusion matrix, error grid
+python -m medisight.baselines --model fatigue               # majority / HOG+SVM / ResNet18 / EAR
+python -m scripts.calibrate --model emotion               # temperature scaling, ECE, reliability diagram
+python -m experiments.crop_sensitivity            # is padding=0.1 right?
+python -m experiments.ear_threshold               # fit one global EAR threshold on val, score on test
+python -m experiments.perclos_ratio               # fit the per-person closure ratio on val drivers
+python -m experiments.benchmark_fps               # end-to-end throughput, per stage
 ```
 
 ---
@@ -179,9 +179,9 @@ python experiments/benchmark_fps.py               # end-to-end throughput, per s
 ## Demo
 
 ```bash
-python demo.py                      # webcam
-python demo.py --device cuda --width 1280 --height 720
-python demo.py --ear-threshold 0.21 # fixed EAR threshold instead of auto-calibration
+python -m scripts.demo                      # webcam
+python -m scripts.demo --device cuda --width 1280 --height 720
+python -m scripts.demo --ear-threshold 0.21 # fixed EAR threshold instead of auto-calibration
 ```
 
 | Key | Action |
@@ -205,7 +205,7 @@ lighting or glasses.
 ## API
 
 ```python
-from medisight_ai import MediSightAI
+from medisight.medisight_ai import MediSightAI
 import cv2
 
 medisight = MediSightAI(device='cuda')
@@ -224,7 +224,7 @@ prediction ran on channel-swapped input the models had never seen in training. F
 ## Results
 
 Test accuracy on clean splits. Full tables, per-class metrics and the reasoning are in
-`REPORT.md` §4; regenerate with `python run_sweep.py && python experiments/seed_variance.py`.
+[`docs/REPORT.md`](docs/REPORT.md) §4; regenerate with `python -m scripts.run_sweep && python -m experiments.seed_variance`.
 
 | Task | Majority | HOG+SVM | ResNet18 | EAR (global) | EAR (per-person) | Ours |
 |------|----------|---------|----------|--------------|------------------|------|
@@ -255,20 +255,20 @@ Three results worth stating plainly rather than burying:
   way, and the two accuracy intervals do not overlap (0.6882–0.7105 against 0.7523–0.7729). It does
   lead every *global* EAR threshold, by 1.07 sd over the literature 0.21 and 0.95 sd over the best
   transferred formula, so the verdict turns entirely on whether the baseline is allowed to
-  calibrate per person — which `perclos.py` already does at runtime. A MobileNetV2 trained on
+  calibrate per person — which `medisight/perclos.py` already does at runtime. A MobileNetV2 trained on
   28 913 images from 20 drivers is beaten by a single constant fitted on four.
 - **The fatigue model's score swings 18 accuracy points across seeds**, and its validation accuracy
   does not predict its test accuracy. It is memorising drivers, not learning drowsiness. Use the
   PERCLOS track for that signal.
 
 `MultiTaskNet` uses **2.72 M parameters** against **5.89 M** for the three separate models, a 54 %
-reduction with one forward pass instead of three (`python models.py`). It costs accuracy on two of
+reduction with one forward pass instead of three (`python medisight/models.py`). It costs accuracy on two of
 three tasks (emotion −0.0592, fatigue −0.3083, pain +0.0769), so the separate models stay the
 default.
 
 ### Benchmarks
 
-Re-measured with `python experiments/benchmark_fps.py`. 1280×720 frames, RTX 3050 6 GB Laptop,
+Re-measured with `python -m experiments.benchmark_fps`. 1280×720 frames, RTX 3050 6 GB Laptop,
 200 iterations on a cached frame so the number is pipeline cost rather than camera cost.
 
 | Configuration | FPS | mean ms | p95 ms |
@@ -296,7 +296,7 @@ completeness. A 30 FPS webcam is not the bottleneck here; the models are.
 - **No demographic metadata** ships with FER2013 or CK+, so per-group accuracy cannot be measured.
   Inferring race or gender from face images to audit fairness would add a second, worse classifier
   and launder its errors as findings, so it is not done. Robustness to brightness / contrast /
-  rotation / blur is reported instead, and it is not a substitute. See `UPGRADE.md` §5.
+  rotation / blur is reported instead, and it is not a substitute. See [`docs/UPGRADE.md`](docs/UPGRADE.md) §5.
 - **FER2013 labels are noisy** — inter-annotator agreement is roughly 65 %, which is why the
   measured 0.6328 is close to the practical ceiling. FER2013 also ships **no subject identifiers**,
   so unlike DDD and CK+ its split cannot be verified subject-disjoint in either direction; the runs
@@ -307,25 +307,25 @@ completeness. A 30 FPS webcam is not the bottleneck here; the models are.
   exactly the night-driving case it would be deployed in.
 - **Crop padding (`0.1`) is validated only directionally.** The sweep shows mismatch is costly and
   that cropping too tight costs about twice as much as too loose (1.309 vs 0.641 per unit), but the
-  experiment cannot name the correct value. See `REPORT.md` §4.5.
+  experiment cannot name the correct value. See [`docs/REPORT.md`](docs/REPORT.md) §4.5.
 - **No global EAR threshold suits everybody, and per-person calibration shipped with the wrong
   constant.** Each of the eight held-out drivers has a different best threshold — 0.186 to 0.371,
   a factor of two — so the best global choice (0.2145, 0.6094 macro-F1) is a compromise nobody
   wants. What *is* stable across drivers is the ratio of that threshold to the driver's own
-  open-eye 75th-percentile EAR: 0.902, sd 0.050. `perclos.py` used 0.75 there, taken from a pooled
+  open-eye 75th-percentile EAR: 0.902, sd 0.050. `medisight/perclos.py` used 0.75 there, taken from a pooled
   fit that measures a different quantity, and at 0.6013 it **bought nothing** over the 0.6094 of not
   calibrating at all. With the ratio fitted on the validation drivers (0.9148) and applied to the
   four held-out test drivers, per-person calibration reaches **0.7604** — +0.1510 over the best
   global threshold, and 88 % of the way to a per-driver oracle. The denominator matters as much as
   the ratio: fitting against *all* of a driver's frames rather than their open-eye ones gives 0.9455,
   which multiplied by the open-eye baseline the tracker measures sets thresholds ~3 % high and gives
-  back 0.0294 of that gain. See `REPORT.md` §3.1.
+  back 0.0294 of that gain. See [`docs/REPORT.md`](docs/REPORT.md) §3.1.
 - **The global comparison between EAR variants is a small effect, not a verdict on the formula.**
   `0.75 × p75` (0.6094) edging out the literature 0.21 (0.5993) is +0.0097 per test driver
   (sd 0.0040); four subjects cannot take a sign test below p = 0.0625, the ordering flips on the
   validation drivers, and every candidate sits on the same rising slope so the largest wins by
-  arithmetic. See `REPORT.md` §4.3.
-- **The runtime calibration path is only partly measured.** `perclos.py` estimates the percentile
+  arithmetic. See [`docs/REPORT.md`](docs/REPORT.md) §4.3.
+- **The runtime calibration path is only partly measured.** `medisight/perclos.py` estimates the percentile
   from ~60 frames rather than ~900; resampling 60 random open-eye frames per driver costs almost
   nothing (0.7605 ± 0.0039), but a real window is 60 *consecutive* frames, and that correlation needs
   a temporal recording per individual, which no split here provides. One of the four validation
@@ -339,26 +339,49 @@ completeness. A 30 FPS webcam is not the bottleneck here; the models are.
 
 ## File structure
 
+Four directories, split by what a file *is* rather than what it is about. `medisight/`
+is imported; `scripts/` and `experiments/` are run; `tests/` is run by a test runner.
+Anything imported by more than one caller belongs in `medisight/`, which is why
+`medisight/baselines.py` and `medisight/evaluate.py` live there despite also having a `main()`.
+
 ```
-UPGRADE.md                      progress tracker, results tables, decisions
-models.py                       EmotionNet, DrowsinessNet, PainNet, MultiTaskNet
-perclos.py                      EAR + PERCLOS + per-person calibration
-dataset_loader.py               subject-disjoint splitting, class weights, round-robin loader
-face_detector.py                MediaPipe wrapper
-medisight_ai.py                 unified inference pipeline
-demo.py                         real-time webcam demo
-train.py                        training, ablation flags, history logging
-evaluate.py                     per-class metrics, confusion matrix, error grids, robustness
-baselines.py                    majority / HOG+SVM / ResNet18 / EAR
-calibrate.py                    temperature scaling, ECE, reliability diagrams
-run_sweep.py                    the whole Stage 3 batch, resumable
-experiments/crop_sensitivity.py crop-tightness sweep
-experiments/seed_variance.py    mean +/- std across seeds, flags leads inside the spread
-experiments/ear_threshold.py    fits one global EAR threshold on val, scores it on test
-experiments/perclos_ratio.py    per-person closure ratio: fit on val drivers, score on test
-experiments/benchmark_fps.py    end-to-end throughput with a per-stage breakdown
-test_medisight.py               78 tests, no dataset required
+medisight/                      the library -- imported, never a first argument to python
+  medisight/models.py                     EmotionNet, DrowsinessNet, PainNet, MultiTaskNet
+  medisight/perclos.py                    EAR + PERCLOS + per-person calibration
+  medisight/dataset_loader.py             subject-disjoint splitting, class weights, round-robin loader
+  medisight/face_detector.py              MediaPipe wrapper
+  medisight/medisight_ai.py               unified inference pipeline
+  medisight/evaluate.py                   per-class metrics, confusion matrix, error grids, robustness
+  medisight/baselines.py                  majority / HOG+SVM / ResNet18 / EAR
+  medisight/paths.py                      repository-anchored results/, figures/, checkpoints/
+
+scripts/                        entry points -- python -m scripts.<name>
+  scripts/train.py                      training, ablation flags, history logging
+  scripts/demo.py                       real-time webcam demo
+  scripts/calibrate.py                  temperature scaling, ECE, reliability diagrams
+  scripts/run_sweep.py                  the whole Stage 3 batch, resumable
+  scripts/download_datasets.py          Kaggle API fetch for the three datasets
+  scripts/preprocess_data.py            unpack into the layout dataset_loader expects
+
+experiments/                    one-off measurements -- python -m experiments.<name>
+  crop_sensitivity.py           crop-tightness sweep
+  seed_variance.py              mean +/- std across seeds, flags leads inside the spread
+  ear_threshold.py              fits one global EAR threshold on val, scores it on test
+  perclos_ratio.py              per-person closure ratio: fit on val drivers, score on test
+  benchmark_fps.py              end-to-end throughput with a per-stage breakdown
+
+tests/test_medisight.py         78 tests, no dataset required
+docs/REPORT.md                  what was measured, what broke, what it means
+docs/UPGRADE.md                 progress tracker, results tables, decisions
+docs/ABLATIONS.md               generated by scripts/run_sweep.py
+results/*.json                  every number behind every table
+results/figures/*.png           curves, error grids, reliability diagrams
 ```
+
+Paths inside the code go through `medisight/paths.py`, which anchors them to the
+repository rather than the working directory. A run started from anywhere writes to the
+same `results/`; before, starting one from a subdirectory silently created a second
+results tree that nobody would think to look in.
 
 ## License
 
@@ -368,6 +391,6 @@ notice; no warranty.
 That covers the **code in this repository only**. The datasets are not redistributed here and carry
 their own terms — FER2013, DDD and CK+ are each obtained from their own source under their own
 licence, and CK+ in particular is released for **non-commercial research use** and requires
-registration. `download_datasets.py` fetches them through the Kaggle API on your account, so those
+registration. `scripts/download_datasets.py` fetches them through the Kaggle API on your account, so those
 terms are between you and the dataset owner. No trained checkpoint in this repo is covered by MIT
 either, for the same reason: a model carries the licence of the data it was trained on.

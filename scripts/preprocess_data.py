@@ -6,6 +6,14 @@ Organise the downloaded Kaggle datasets into the layout dataset_loader expects:
     data/pain/processed_proxy/{disgust,sadness,surprise}/*.png
 """
 
+# Runnable either way: `python -m scripts.preprocess_data` (documented) or
+# `python scripts/preprocess_data.py` (habit). The second puts scripts/ on sys.path instead of
+# the repository root, so `medisight` would not import without this.
+import os as _os
+import sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
+
+
 import shutil
 from pathlib import Path
 
