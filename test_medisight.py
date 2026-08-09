@@ -25,6 +25,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 import unittest
 
 import numpy as np
@@ -741,6 +742,46 @@ class TestRobustnessSubset(unittest.TestCase):
         self.assertNotIn("Subset(dataset, range(limit))", src,
                          "robustness_sweep is back to a class-sorted contiguous head")
         self.assertIn("randperm", src)
+
+
+class TestSweepResume(unittest.TestCase):
+    """
+    A --dry_run rehearsal runs every sweep step under the same name with
+    --epochs 1. Resume keyed on the step name alone therefore reported the real
+    sweep as already finished, and analysis steps -- whose command is identical
+    either way -- would have been scored against rehearsal checkpoints.
+    """
+
+    def setUp(self):
+        import run_sweep
+        self.rs = run_sweep
+        self.tmp = tempfile.mkdtemp()
+        # run() calls save_state(), which writes to the real results dir.
+        self._saved = run_sweep.STATE_PATH
+        run_sweep.STATE_PATH = os.path.join(self.tmp, "state.json")
+        self.now = time.strftime("%Y-%m-%d %H:%M:%S")
+
+    def tearDown(self):
+        self.rs.STATE_PATH = self._saved
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_identical_command_is_skipped(self):
+        state = {"done": {"s": {"when": self.now, "cmd": ["-c", "pass"]}}}
+        self.assertTrue(self.rs.run("s", ["-c", "pass"], state, allow_fail=True))
+        self.assertEqual(state["done"]["s"]["when"], self.now)
+
+    def test_changed_command_reruns(self):
+        state = {"done": {"s": {"when": self.now, "cmd": ["-c", "pass"]}}}
+        self.rs.run("s", ["-c", "print(0)"], state, allow_fail=True)
+        self.assertEqual(state["done"]["s"]["cmd"], ["-c", "print(0)"])
+
+    def test_newer_dependency_reruns(self):
+        dep = os.path.join(self.tmp, "ckpt.pth")
+        open(dep, "w").close()
+        state = {"done": {"s": {"when": "2000-01-01 00:00:00",
+                                "cmd": ["-c", "pass"]}}}
+        self.rs.run("s", ["-c", "pass"], state, allow_fail=True, depends_on=dep)
+        self.assertNotEqual(state["done"]["s"]["when"], "2000-01-01 00:00:00")
 
 
 # =============================================================

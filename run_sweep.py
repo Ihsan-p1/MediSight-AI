@@ -58,10 +58,27 @@ def save_state(state):
         json.dump(state, f, indent=2)
 
 
-def run(step_name, cmd, state, force=False, allow_fail=False):
-    if not force and step_name in state["done"]:
-        print(f"[skip] {step_name} (done {state['done'][step_name]['when']})")
-        return True
+def run(step_name, cmd, state, force=False, allow_fail=False, depends_on=None):
+    # Resume must key on the command, not just the step name: a --dry_run rehearsal
+    # runs every step under the same names with --epochs 1, and keying on the name
+    # alone let it mark the real sweep as already finished.
+    #
+    # Analysis steps need more than that - their command is identical either way,
+    # but they read a checkpoint that retraining replaces. Rerun them whenever the
+    # input is newer than the recorded run.
+    prev = state["done"].get(step_name)
+    if not force and prev:
+        stale = None
+        if prev.get("cmd") != cmd:
+            stale = "config changed"
+        elif depends_on and os.path.exists(depends_on):
+            done_at = time.mktime(time.strptime(prev["when"], "%Y-%m-%d %H:%M:%S"))
+            if os.path.getmtime(depends_on) > done_at:
+                stale = f"{depends_on} is newer"
+        if stale is None:
+            print(f"[skip] {step_name} (done {prev['when']})")
+            return True
+        print(f"[rerun] {step_name}: {stale} since {prev['when']}")
 
     print(f"\n{'=' * 72}\n[run ] {step_name}\n       {' '.join(cmd)}\n{'=' * 72}")
     t0 = time.time()
@@ -156,20 +173,22 @@ def stage_final(a, state):
 def stage_analysis(a, state):
     ok = True
     for task in a.tasks:
+        ckpt = f"checkpoints/{task}_best.pth"
         ok &= run(f"eval_{task}",
                   ["evaluate.py", "--model", task, "--robustness",
                    "--data_root", a.data_root, "--workers", str(a.workers)],
-                  state, a.force, allow_fail=True)
+                  state, a.force, allow_fail=True, depends_on=ckpt)
         ok &= run(f"calib_{task}",
                   ["calibrate.py", "--model", task, "--data_root", a.data_root,
                    "--workers", str(a.workers)],
-                  state, a.force, allow_fail=True)
-    if a.multitask and os.path.exists("checkpoints/multitask_best.pth"):
+                  state, a.force, allow_fail=True, depends_on=ckpt)
+    mt = "checkpoints/multitask_best.pth"
+    if a.multitask and os.path.exists(mt):
         for task in a.tasks:
             ok &= run(f"eval_multitask_{task}",
                       ["evaluate.py", "--model", task, "--multitask",
                        "--data_root", a.data_root, "--workers", str(a.workers)],
-                      state, a.force, allow_fail=True)
+                      state, a.force, allow_fail=True, depends_on=mt)
     return ok
 
 
@@ -177,7 +196,8 @@ def stage_crop(a, state):
     return run("crop_sensitivity",
                ["experiments/crop_sensitivity.py", "--model", "emotion",
                 "--data_root", a.data_root, "--workers", str(a.workers)],
-               state, a.force, allow_fail=True)
+               state, a.force, allow_fail=True,
+               depends_on="checkpoints/emotion_best.pth")
 
 
 # =============================================================
