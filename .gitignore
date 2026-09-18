@@ -52,3 +52,9 @@ results/figures/*dryrun*
 # System
 Thumbs.db
 Desktop.ini
+
+# AI assistant files, local only
+CLAUDE.md
+.claude/
+docs/superpowers/
+AUDIT.md
