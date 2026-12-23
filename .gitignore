@@ -49,6 +49,10 @@ results/ear_threshold_raw.json
 results/*dryrun*
 results/figures/*dryrun*
 
+# Error grids show faces from the datasets, which this repository does not redistribute.
+# `medisight/evaluate.py` still writes them locally.
+results/figures/*_errors.png
+
 # System
 Thumbs.db
 Desktop.ini
