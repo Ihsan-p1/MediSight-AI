@@ -1,0 +1,50 @@
+{
+  "people": 28,
+  "eye_measure_better_for": 20,
+  "network": {
+    "mean_over_people": 0.5750564161970847,
+    "ci95": [
+      0.505834862083481,
+      0.6473603851678283
+    ]
+  },
+  "eye_measure": {
+    "mean_over_people": 0.741864938471382,
+    "ci95": [
+      0.6764626423749656,
+      0.8044807491750832
+    ]
+  },
+  "always_drowsy": {
+    "mean_over_people": 0.5506258946528723,
+    "ci95": [
+      0.48337268260133615,
+      0.6215724746453276
+    ]
+  },
+  "eye_measure_minus_network": {
+    "mean_over_people": 0.16680852227429735,
+    "ci95": [
+      0.07759980165348017,
+      0.25852181851542266
+    ]
+  },
+  "network_minus_always_drowsy": {
+    "mean_over_people": 0.024430521544212463,
+    "ci95": [
+      -0.07550939323243051,
+      0.12482423743118884
+    ]
+  },
+  "eye_measure_minus_always_drowsy": {
+    "mean_over_people": 0.1912390438185098,
+    "ci95": [
+      0.07811331305760168,
+      0.29210266317932476
+    ]
+  },
+  "below_half": {
+    "network": 11,
+    "eye_measure": 3
+  }
+}

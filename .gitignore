@@ -42,6 +42,7 @@ results/sweep_state.json
 # Raw EAR arrays for ~13k frames. Regenerable in ~5 min and large enough to dominate
 # the diff of every rerun, unlike the summary alongside them.
 results/ear_threshold_raw.json
+results/ear_by_person_raw.json
 
 # --dry_run artifacts: 1 epoch on 2% of the data. They prove the plumbing runs and
 # nothing else, so committing them alongside real results invites misreading. Both
