@@ -4,8 +4,11 @@
 #   pip install -r requirements.txt
 #
 # This installs the CPU build of PyTorch. For CUDA 12.4 (RTX 3050 and similar),
-# install torch separately FIRST, then run the line above:
+# install typing-extensions from PyPI first (older pip such as 23.0.1 rejects the
+# cu124 typing-extensions wheel name and cannot build its sdist from that index),
+# then torch, then the line above:
 #
+#   pip install typing-extensions
 #   pip install torch==2.6.0 torchvision==0.21.0 --index-url https://download.pytorch.org/whl/cu124
 #
 # The previous version of this file pinned "torch==2.6.0+cu124" with no --index-url.

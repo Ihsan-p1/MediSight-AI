@@ -174,14 +174,16 @@ Also record actual class counts — Stage 2's weighting uses them.
 
 ### Outstanding
 
-- [ ] **Fatigue does not generalise across people** (§4.8). Deduplicate near-identical DDD frames,
-      add an LR schedule and early stopping so checkpoint selection has a real curve. Expect the
-      number to *fall* below 0.6995 and to be worth more.
+- [ ] **Fatigue does not generalise across people** (REPORT §4.2a). Deduplicate near-identical DDD
+      frames, add an LR schedule and early stopping so checkpoint selection has a real curve.
+      Across all 28 drivers the CNN scores 0.5655 (against 0.5347 always "drowsy"), so the bar
+      to beat is per-person EAR at 0.7556 (or 0.6827 for the fixed 0.21 threshold).
 - [ ] **The pain CNN is not justified by its own numbers** (§4.1). Either ship HOG + LinearSVC for
       that task or obtain UNBC-McMaster. A CNN on 354 images is not defensible on this evidence.
-- [ ] **Ship per-person EAR as the fatigue path** (§4.3). It now scores 0.7604 against
-      `DrowsinessNet`'s 0.6895 ± 0.0845 on the same four held-out drivers, for one constant instead
-      of 2.2 M parameters. `MediSightAI` still routes fatigue through the CNN.
+- [ ] **Ship per-person EAR as the fatigue path** (§4.3, REPORT §4.2a). Over all 28 drivers it
+      scores 0.7556 (and fixed 0.21 scores 0.6827) against `DrowsinessNet`'s 0.5655, beating the
+      CNN on 20 of 28 people with one constant instead of 2.2 M parameters. `MediSightAI` still
+      routes fatigue through the CNN.
 - [ ] **Measure the *temporal* half of the per-person path** (§4.3). The constant is settled
       (0.9148, fitted on the validation drivers, against their open-eye percentiles). What remains is
       that a real calibration window is 60 *consecutive* correlated frames rather than the 60 random
@@ -189,10 +191,10 @@ Also record actual class counts — Stage 2's weighting uses them.
       PERCLOS needs ordered frames with timestamps. Both need a recorded clip per individual with
       ground-truth eye state — a data-collection task.
 - [ ] **Shrink or drop `DrowsinessNet`** (§4.9). MobileNetV2 at 224×224 for two classes costs more
-      time than everything else in the pipeline combined, and now loses to the threshold that costs
-      nothing (§4.1).
-- [ ] **Raise fatigue to 10 seeds.** At n = 4 the EAR verdict sits on the 1 sd line, and the
-      std itself (0.0845) is the least certain quantity in the comparison.
+      time than everything else in the pipeline combined, and loses to the EAR threshold that costs
+      nothing beyond landmarks (REPORT §4.2a).
+- [ ] **Train multiple seeds per fold on the 28-driver split.** Each of the seven rounds in REPORT
+      §4.2a was trained once, leaving per-fold seed variance unmeasured.
 - [ ] **Audit the remaining capped paths.** C0h was found in two places. `--robustness_limit`,
       `--hog_limit`, `--ear_limit` and `--subsample` are now all seeded-random, but any future cap
       is the same trap.
@@ -557,11 +559,11 @@ webcam, not the pipeline.
 |---|---|---|---|---|
 | Full pipeline (3 models + mesh + PERCLOS) | 15.3 | 65.4 | 64.8 | 79.1 |
 | 3 models, no PERCLOS | 18.2 | 55.1 | 53.8 | 70.5 |
-| Emotion only | 36.6 | 27.4 | 26.7 | 31.4 |
-| Face detection only | 51.2 | 19.6 | 19.5 | 21.7 |
+| Emotion only | 36.6 | 27.3 | 26.6 | 31.4 |
+| Face detection only | 51.2 | 19.5 | 19.5 | 21.7 |
 
 **The old "~50 FPS on an RTX 3050" is the detection-only row.** It never described the system as
-documented. Incremental costs: detection 19.6 ms, emotion +7.8, fatigue and pain together +27.7,
+documented. Incremental costs: detection 19.5 ms, emotion +7.8, fatigue and pain together +27.7,
 face mesh +10.3. `DrowsinessNet` alone outweighs everything else, and §4.1 finds it
 *behind* a per-person threshold that costs nothing beyond landmarks the mesh row already pays for.
 

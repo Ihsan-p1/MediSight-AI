@@ -152,11 +152,14 @@ def main():
                     help="Padding currently hardcoded in face_detector.get_face_roi")
     ap.add_argument("--limit", type=int, default=None,
                     help="Cap test images (the sweep runs one pass per padding)")
+    ap.add_argument("--tag", default=None,
+                    help="Output tag (defaults to the model name)")
     ap.add_argument("--workers", type=int, default=0)
     args = ap.parse_args()
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    ckpt = args.checkpoint or os.path.join(CHECKPOINTS_DIR, f"{args.model}_best.pth")
+    tag = args.tag or args.model
+    ckpt = args.checkpoint or os.path.join(CHECKPOINTS_DIR, f"{tag}_best.pth")
     if not os.path.exists(ckpt):
         raise SystemExit(f"No checkpoint at {ckpt}. Train the {args.model} model first.")
 
@@ -201,15 +204,15 @@ def main():
           "which direction is cheaper to be wrong in; err that way.")
 
     os.makedirs(RESULTS_DIR, exist_ok=True)
-    plot(rows, figure(f"{args.model}_crop_sensitivity.png"),
+    plot(rows, figure(f"{tag}_crop_sensitivity.png"),
          current=args.current,
-         title=f"Crop-padding sensitivity -- {args.model}")
+         title=f"Crop-padding sensitivity -- {tag}")
 
-    with open(os.path.join(RESULTS_DIR, f"{args.model}_crop_sensitivity.json"), "w") as f:
-        json.dump({"task": args.model, "checkpoint": ckpt, "split_is_clean": clean,
+    with open(os.path.join(RESULTS_DIR, f"{tag}_crop_sensitivity.json"), "w") as f:
+        json.dump({"task": args.model, "tag": tag, "checkpoint": ckpt, "split_is_clean": clean,
                    "current_padding": args.current, "curve": rows,
                    "best": best, "delta_vs_current": delta}, f, indent=2)
-    print(f"Results -> {RESULTS_DIR}/{args.model}_crop_sensitivity.json")
+    print(f"Results -> {RESULTS_DIR}/{tag}_crop_sensitivity.json")
 
 
 if __name__ == "__main__":
