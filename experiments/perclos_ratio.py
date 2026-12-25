@@ -273,7 +273,7 @@ def main():
     except RuntimeError as e:
         print(f"SKIPPED: {e}")
         print("Face detection is required. Run this from the virtualenv -- see the "
-              "Dependency constraints section of README.md.")
+              "Dependency constraints section of SETUP.md.")
         return 1
 
     val_groups = subject_groups(val_ds, val_ears, val_labels)
