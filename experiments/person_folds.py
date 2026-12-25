@@ -7,7 +7,7 @@ Two questions about DrowsinessNet that four test people cannot answer.
 2. How much of the withdrawn 99.97 % is the leak? One more network is trained with the same
    code, epochs and seed, but split at random by frame, as the first version did.
 
-    python -m experiments.person_folds            # all eight, resumable, about 3.5 h on an RTX 3050
+    python -m experiments.person_folds            # all eight, resumable, about 2.7 h on an RTX 3050
     python -m experiments.person_folds --only 0   # one fold
 
 The groups were fixed before any of these networks was trained. Training settings are those
@@ -68,7 +68,7 @@ def by_person(subjects, labels, predictions):
     return rows
 
 
-def train(name, parts, base, subjects, epochs, workers):
+def train(name, parts, base, subjects, epochs, workers, keep=True):
     """Train one network as scripts/train.py does and return its scores on parts[2]."""
     import torch
     from torch.utils.data import DataLoader
@@ -77,17 +77,19 @@ def train(name, parts, base, subjects, epochs, workers):
     from scripts.train import run_epoch, set_seed
 
     set_seed(SEED)
-    device = torch.device("cuda")
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     train_tf = get_transforms("fatigue", is_train=True)
     eval_tf = get_transforms("fatigue", is_train=False)
-    args = {"batch_size": 32, "num_workers": workers, "pin_memory": True, "persistent_workers": True}
+    args = {"batch_size": 32, "num_workers": workers, "pin_memory": device.type == "cuda",
+            "persistent_workers": workers > 0}
     loaders = [DataLoader(SubsetWrapper(base, idx, train_tf if i == 0 else eval_tf), shuffle=i == 0, **args)
                for i, idx in enumerate(parts)]
     model = DrowsinessNet(num_classes=2, pretrained=True).to(device)
     criterion = torch.nn.CrossEntropyLoss()
     optimizer = torch.optim.Adam(model.parameters(), lr=0.001)
-    scaler = torch.amp.GradScaler("cuda")
+    scaler = torch.amp.GradScaler("cuda", enabled=device.type == "cuda")
     path = os.path.join(CHECKPOINTS_DIR, f"person_folds_{name}.pth")
+    best_state = None
     best, best_epoch, history = -1.0, 0, []
     for epoch in range(1, epochs + 1):
         t0 = time.time()
@@ -97,8 +99,11 @@ def train(name, parts, base, subjects, epochs, workers):
         print(f"{name}  epoch {epoch:2}/{epochs}  train {tr:.4f}  val {va:.4f}  {time.time() - t0:.0f} s", flush=True)
         if va > best:
             best, best_epoch = va, epoch
-            torch.save(model.state_dict(), path)
-    model.load_state_dict(torch.load(path, map_location=device, weights_only=True))
+            best_state = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
+            if keep:
+                os.makedirs(CHECKPOINTS_DIR, exist_ok=True)
+                torch.save(best_state, path)
+    model.load_state_dict(best_state)
     model.eval()
     predictions = []
     with torch.no_grad():
@@ -134,7 +139,10 @@ def main():
     a = ap.parse_args()
 
     from medisight.dataset_loader import _random_split_indices, build_datasets, subject_of
-    base = build_datasets("fatigue", augment=False)[2].base
+    _, _, test_ds, classes, clean = build_datasets("fatigue", augment=False)
+    if not clean or classes[0] != "Drowsy":
+        sys.exit(f"Cannot split by person: names readable {clean}, classes {classes}")
+    base = test_ds.base
     subjects = [subject_of(path) for path, _ in base.samples]
     jobs = {"random": _random_split_indices(len(subjects))}
     folds = make_folds(subjects)
@@ -145,7 +153,7 @@ def main():
     if a.dry_run:
         rng = random.Random(0)
         for name, parts in jobs.items():
-            r = train("dryrun_" + name, [rng.sample(p, 320) for p in parts], base, subjects, 1, a.workers)
+            r = train("dryrun_" + name, [rng.sample(p, 320) for p in parts], base, subjects, 1, a.workers, keep=False)
             print(name, {k: v for k, v in r.items() if k != "per_person"})
         return
 

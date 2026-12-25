@@ -8,6 +8,10 @@ has not happened. If you see a number, it came out of a script in this repo.
 
 ---
 
+> **Newer drowsiness result (REPORT §4.2a):** with all 28 people tested once, `DrowsinessNet` scores
+> 0.5655 and the eye measure 0.7556. The drowsiness figures below come from four test people. This file is
+> the log of the earlier pass and is otherwise unchanged.
+
 ## 0. Starting position (corrected)
 
 The plan for this round assumed a completed "Round 1" correctness pass. **It was not present on

@@ -31,9 +31,8 @@ CNN, and the drowsiness model's score varies by 18 accuracy points across random
 that a single-run number for it means nothing at all. A third came out of the baselines: the
 drowsiness CNN **loses** to a one-line eye-aspect-ratio threshold, which requires no training
 whatsoever, once that threshold is allowed to calibrate per person — 0.6895 ± 0.0845 against
-**0.7604** (§3.1a). It leads every *global* EAR threshold, by at most 1.07 standard deviations, so
-the verdict turns entirely on whether the baseline may do what `medisight/perclos.py` already does at
-runtime.
+**0.7604** (§3.1a). On those four people it leads every *global* EAR threshold, by at most 1.07
+standard deviations; over all 28 it loses to those as well (§4.2a).
 
 A fourth arrived from re-measuring the one performance claim that had never been re-checked: the
 published "~50 FPS" turns out to be the **face-detection-only** figure. The full pipeline runs at
@@ -269,7 +268,7 @@ across the four validation drivers is a lower bound on the uncertainty in the co
 measurement of it. The verdict below does not turn on this — the whole 0.79–0.95 range of measured
 ratios stays far from 0.75 — but the constant is not pinned to four decimal places.
 
-This also reframes §4.3. The 0.6294 ceiling reported there is not "the best EAR can do" — it is the
+This also reframes §4.2b. The 0.6294 ceiling reported there is not "the best EAR can do" — it is the
 best *one threshold for four different people* can do. Driver O alone reaches 0.8860 at its own
 threshold and scores 0.4738 at the global one.
 
@@ -382,10 +381,10 @@ All figures below are on the clean splits described in §2.1. Reproduce with `py
 | fatigue | 0.6995 ± 0.0807 | 0.6895 ± 0.0845 | 0.8165 (+1.45 sd) |
 | pain | 0.8974 ± 0.0377 | 0.8255 ± 0.0329 | 0.9103 (+0.34 sd) |
 
-**The mean is the honest headline; the shipped checkpoint is not.** `checkpoints/fatigue_best.pth`
+**The mean is the headline, not the shipped checkpoint, and for drowsiness §4.2a replaces both.** `checkpoints/fatigue_best.pth`
 scores 0.8165, the best of four draws and 1.45 standard deviations above the mean. Quoting it as
-"the drowsiness accuracy" while the mean sits at 0.6995 would be cherry-picking, so the mean is
-what this report leads with and the checkpoint's own score is labelled as the maximum of four.
+"the drowsiness accuracy" while the mean sits at 0.6995 would be cherry-picking, so this section
+reports the mean and the checkpoint's own score is labelled as the maximum of four.
 
 Per-seed detail, which is more revealing than the summary:
 
@@ -398,8 +397,8 @@ Per-seed detail, which is more revealing than the summary:
 Emotion is genuinely stable — a 0.6 point range over four seeds — so its single-run number was
 always trustworthy. Fatigue is not, and the reason shows up in the validation scores: fatigue's
 `best_val` across seeds spans 0.649–0.842 while its test accuracy spans 0.634–0.817, and the two
-do **not** move together. Validation accuracy carries no information about test accuracy on this
-dataset, which is what one expects when the splits hold different people and the model has
+do **not** move together. Across these four seeds validation accuracy did not track test accuracy,
+which is what one expects when the splits hold different people and the model has
 memorised per-subject appearance instead of learning signs of drowsiness.
 
 The per-class recalls confirm it. Across seeds, fatigue's Drowsy recall runs 0.617 → 0.945 while
@@ -433,7 +432,8 @@ Macro-F1, with every lead tested against that task's standard deviation:
 | fatigue | 0.6895 ± 0.0845 | EAR, per-person 0.7604 | **−0.0709** | **loses (0.84 sd)** |
 | pain | 0.8255 ± 0.0329 | HOG+SVM 0.9784 | **−0.1530** | **loses, decisively** |
 
-Fatigue's baseline column changed meaning after §3.1a. Against the best *global* EAR threshold the
+The fatigue rows of this section cover four test people; §4.2a has all 28, and there the network loses
+to the global threshold too. Fatigue's baseline column changed meaning after §3.1a. Against the best *global* EAR threshold the
 CNN leads by 0.0902 (1.07 sd); against per-person calibrated EAR it trails by 0.0709. Both rows are
 below, because which one is fair is a real question and not one this table should settle silently.
 
@@ -446,7 +446,7 @@ gradient-histogram descriptor needs no representation learning at all. Against R
 lead is −0.0025 — inside the spread, so there is no measurable difference between them either.
 The pain CNN is not justified by its own numbers.
 
-**The drowsiness CNN loses to calibrated eye geometry.** Against every *global* EAR threshold the
+**The drowsiness CNN loses to calibrated eye geometry.** On these four people, against every *global* EAR threshold the
 CNN leads: +0.0902 over the literature 0.21 (1.07 sd), +0.0801 over the best transferred formula
 (0.95 sd) — clearing the lenient 1 sd bar in one case and missing it in the other. Against EAR with
 the per-person ratio of §3.1a it trails by 0.0709, or 0.84 sd the other way. A MobileNetV2 trained on
@@ -473,6 +473,11 @@ because of the EAR baseline's *sampling*; the last because the baseline was fina
 what `medisight/perclos.py` was designed to do. The CNN itself never changed. The pattern across all four
 revisions is the same one: every time the baseline was measured more carefully, it got better.
 
+**Emotion's win is solid.** `EmotionNet` beats a fine-tuned ResNet18 by 6.7 standard deviations,
+so the hand-rolled architecture does earn its place — on the one task with enough data
+(22 967 training images) for that question to have a meaningful answer. It is the only one of the
+three whose architecture is vindicated by its own baselines.
+
 ### 4.2a Every person tested once
 
 Everything above rests on four test people. `experiments/person_folds.py` deals the 28 people into
@@ -484,15 +489,23 @@ others, and the person's level is the 75th percentile of all their frames, label
 | Method | Accuracy, all frames | Macro-F1 | Mean over people | 95 % interval |
 |---|---|---|---|---|
 | eye measure | **0.7556** | **0.7556** | 0.742 | 0.676 to 0.804 |
+| eye measure, fixed 0.21 for everybody | 0.6827 | 0.6735 | 0.692 | 0.618 to 0.762 |
 | `DrowsinessNet` | 0.5655 | 0.5584 | 0.575 | 0.506 to 0.647 |
 | always "drowsy" | 0.5347 | 0.3484 | 0.551 | 0.483 to 0.622 |
 
-The intervals resample the 28 people, because frames of one person are near-duplicates. They do not
-cover the noise of one training, which §4.1 shows to be large.
+The intervals resample the 28 people, because frames of one person are near-duplicates. They treat
+people as independent, although the four of one round share a network, and they do not cover the noise
+of one training, which §4.1 shows to be large.
 
-**The network does not beat a constant answer.** Its lead over always answering "drowsy" is 0.024 per
-person, interval -0.076 to 0.125. For 11 of 28 people it is wrong more often than right. The eye
-measure leads the network by 0.167 (0.078 to 0.259) and is better for 20 of 28.
+**On accuracy, the network is not shown to beat a constant answer.** Its lead over always answering
+"drowsy" is 0.024 per person, interval -0.076 to 0.125. Its macro-F1 is higher, 0.5584 against 0.3484,
+because it uses both answers. For 11 of 28 people it is wrong more often than right. Three of the seven
+networks nearly collapsed to one answer: rounds 0, 5 and 6 call 91 %, 94 % and 89 % of the test frames
+drowsy.
+
+**The eye measure is better, with or without a look at the person first.** With each person's own level
+it leads the network by 0.167 (0.078 to 0.259) and is better for 20 of 28. With the literature's 0.21
+for everybody it leads by 0.117 (0.014 to 0.223).
 
 **The leak alone gives the withdrawn score.** An eighth network, same code and settings but split at
 random by frame, scores 0.9998: one error in 6270 frames. DDD is cut from the videos of the Real-Life
@@ -500,12 +513,12 @@ Drowsiness Dataset, whose participants labelled each whole video themselves
 ([Ghoddoosian et al., 2019](https://arxiv.org/abs/1904.07312)). A network that recognises the video
 has the answer.
 
-**Drivers A, K, O and U were not easier than the rest.** They score 0.574 here against a mean of
-0.6995 in §4.1, below all four seeds. The training and validation people differ, and there is one
+**Drivers A, K, O and U are not easier than the rest.** 0.574 of their frames are right here, 0.566 of
+everybody's. In §4.1 the same four had a mean of 0.6995, and no seed was as low as 0.574. The training and validation people differ, and there is one
 training per group instead of four. These causes have not been separated.
 
-**What the eye measure still cannot do.** It reads all frames of a person before judging one, which a
-running system cannot. It scores 0.30 and 0.44 on the two people who have only drowsy frames, probably
+**What the eye measure still cannot do.** Its better version reads all frames of a person before judging
+one, which a running system cannot. It scores 0.30 and 0.44 on the two people who have only drowsy frames, probably
 because it never sees their eyes wide open. And the network gets no look at the person's other frames, so
 part of the lead may come from that.
 
@@ -517,11 +530,6 @@ single-frame EAR — the argument for both PERCLOS and the CNN. It is the limit 
 shared by four different people*. Per-driver optima reach 0.8860 (driver O) and 0.8670 (driver K),
 and even a non-oracle per-person rule reaches 0.7604 on the same frames. The argument for a temporal
 window survives on its own merits; the argument that single-frame EAR is exhausted does not.
-
-**Emotion's win is solid.** `EmotionNet` beats a fine-tuned ResNet18 by 6.7 standard deviations,
-so the hand-rolled architecture does earn its place — on the one task with enough data
-(22 967 training images) for that question to have a meaningful answer. It is the only one of the
-three whose architecture is vindicated by its own baselines.
 
 ### 4.3 Ablations (emotion)
 
@@ -661,7 +669,7 @@ of what is there.
 | Robustness sampling draws a class-representative subset | Tested |
 | Sweep resume re-runs on changed command or newer input | Tested |
 
-78 tests, all passing, none requiring a dataset: `python -m unittest discover tests`.
+87 tests, all passing, none requiring a dataset: `python -m unittest discover tests`.
 
 ### 4.8 Throughput
 
@@ -705,7 +713,7 @@ variation only — it is not a fairness result.
 standard deviation over four seeds, validation accuracy that does not track test accuracy, 98.9 %
 training accuracy in epoch one, and a 20.7-point collapse under dimming are four views of the same
 fact: `DrowsinessNet` is memorising per-subject appearance on DDD, not learning signs of
-drowsiness. Its 0.6995 mean came from four people; over all 28 it is 0.5655, no better than a constant answer
+drowsiness. Its 0.6995 mean came from four people; over all 28 it is 0.5655, not shown to beat a constant answer
 (§4.2a), and the PERCLOS path (§3.1) is the more defensible route to this signal.
 
 **Crop padding is validated only directionally.** §4.5 establishes that mismatch is costly and
@@ -753,7 +761,8 @@ Fixing what §4 exposed, in descending order of how much the result would change
    need a recorded clip per individual with ground-truth eye state, which is a data-collection task.
    With per-person EAR now the strongest fatigue model on this split, the honest next step is to
    ship it as the fatigue path and treat `DrowsinessNet` as the thing that has to justify itself.
-4. **Seeds.** Raise n from 4 to 10 on fatigue, where the spread actually warrants it.
+4. **Seeds.** Train each of the seven rounds of §4.2a more than once; one training per round leaves its noise
+   unmeasured.
 5. **Throughput.** §4.8 puts the full pipeline at 15.3 FPS, with `DrowsinessNet` costing more than
    everything else combined. MobileNetV2 at 224×224 for a two-class output is the obvious thing to
    shrink, and §4.2 says that model is not earning its cost anyway.

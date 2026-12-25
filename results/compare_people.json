@@ -1,6 +1,7 @@
 {
   "people": 28,
   "eye_measure_better_for": 20,
+  "fixed_threshold_better_for": 20,
   "network": {
     "mean_over_people": 0.5750564161970847,
     "ci95": [
@@ -41,6 +42,20 @@
     "ci95": [
       0.07811331305760168,
       0.29210266317932476
+    ]
+  },
+  "fixed_threshold": {
+    "mean_over_people": 0.6924195200976886,
+    "ci95": [
+      0.6176385078339554,
+      0.7623357075032415
+    ]
+  },
+  "fixed_threshold_minus_network": {
+    "mean_over_people": 0.11736310390060392,
+    "ci95": [
+      0.013774364415660802,
+      0.22251155539242684
     ]
   },
   "below_half": {

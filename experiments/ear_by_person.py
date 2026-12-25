@@ -5,7 +5,8 @@ Score the eye measure on all 28 DDD people, without using any label of the perso
 labelled awake. Here each person is left out in turn. The share is fitted on the other
 people, and the person's own level is the 75th percentile of all their frames, labels
 unread. The level still looks at the whole recording of the person before judging one
-frame, which a running system cannot do.
+frame, which a running system cannot do. So the same is done with one fixed threshold for
+everybody, the literature's 0.21, which looks at nobody first.
 
     python -m experiments.ear_by_person
 
@@ -26,6 +27,7 @@ from medisight.paths import RESULTS_DIR  # noqa: E402
 RAW = os.path.join(RESULTS_DIR, "ear_by_person_raw.json")
 OUT = os.path.join(RESULTS_DIR, "ear_by_person.json")
 GRID = np.round(np.arange(0.10, 0.4501, 0.001), 4)
+FIXED = 0.21
 DROWSY = 0  # ImageFolder sorts "Drowsy" before "Non Drowsy"
 
 
@@ -65,7 +67,9 @@ def measure():
             return {p: tuple(v) for p, v in json.load(f).items()}
     from medisight.baselines import collect_ears
     from medisight.dataset_loader import SubsetWrapper, build_datasets, subject_of
-    full = build_datasets("fatigue", augment=False)[2]
+    _, _, full, classes, clean = build_datasets("fatigue", augment=False)
+    if not clean or classes[DROWSY] != "Drowsy":
+        sys.exit(f"Cannot split by person: names readable {clean}, classes {classes}")
     subjects = [subject_of(path) for path, _ in full.base.samples]
     people = {}
     for p in sorted(set(subjects)):
@@ -81,12 +85,15 @@ def measure():
 def main():
     people = measure()
     limits = thresholds(people)
-    total, rows = np.zeros((2, 2), int), {}
+    total, fixed, rows = np.zeros((2, 2), int), np.zeros((2, 2), int), {}
     for p, (ears, labels) in people.items():
         c = _confusion(ears, labels, limits[p])
         total += c
+        f = _confusion(ears, labels, FIXED)
+        fixed += f
         rows[p] = {"n": len(labels), "drowsy_share": labels.count(DROWSY) / len(labels),
-                   "accuracy": float(c.trace() / c.sum()), "threshold": limits[p]}
+                   "accuracy": float(c.trace() / c.sum()), "threshold": limits[p],
+                   "accuracy_fixed_threshold": float(f.trace() / f.sum())}
     acc = np.array([r["accuracy"] for r in rows.values()])
     result = {
         "people": len(rows), "frames": int(total.sum()),
@@ -94,6 +101,8 @@ def main():
         "accuracy_mean_over_people": float(acc.mean()), "accuracy_sd_over_people": float(acc.std(ddof=1)),
         "always_drowsy": float(total[0].sum() / total.sum()),
         "missed_drowsy": float(total[0, 1] / total[0].sum()), "false_alarm": float(total[1, 0] / total[1].sum()),
+        "fixed_threshold": {"threshold": FIXED, "accuracy_all_frames": float(fixed.trace() / fixed.sum()),
+                            "macro_f1_all_frames": macro_f1(fixed)},
         "confusion_matrix": total.tolist(), "per_person": rows,
     }
     with open(OUT, "w") as f:
