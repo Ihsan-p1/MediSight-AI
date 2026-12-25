@@ -2,7 +2,8 @@
 
 > **Status.** Numbers below are measured, not projected. They come from a single resumable sweep
 > (`scripts/run_sweep.py`, 28 recorded steps, 132 min of measured step time on one RTX 3050) plus a
-> four-seed repeat of every final model.
+> four-seed repeat of every final model. **For drowsiness, §4.2a is newer and wins:** all 28 people
+> were tested once, and the network scores 0.5655, not 0.6995.
 > `UPGRADE.md` tracks what is fixed, what is verified, and what is still owed.
 
 ---
@@ -19,7 +20,7 @@ before the audit:
 
 | | Was claimed | Actually measured |
 |---|---|---|
-| Drowsiness | 99.97 % | 0.6995 ± 0.0807 |
+| Drowsiness | 99.97 % | 0.6995 ± 0.0807 on four people; **0.5655 on all 28** (§4.2a) |
 | Pain proxy | 100 % | 0.8974 ± 0.0377 |
 | Emotion | 65.91 % | 0.6328 ± 0.0027 |
 
@@ -472,6 +473,44 @@ because of the EAR baseline's *sampling*; the last because the baseline was fina
 what `medisight/perclos.py` was designed to do. The CNN itself never changed. The pattern across all four
 revisions is the same one: every time the baseline was measured more carefully, it got better.
 
+### 4.2a Every person tested once
+
+Everything above rests on four test people. `experiments/person_folds.py` deals the 28 people into
+seven groups of four and trains seven networks with the settings of the final runs (15 epochs, seed
+42). Each is tested on one group, picks its epoch on the next and learns from the other 20 people.
+`experiments/ear_by_person.py` scores the eye measure on the same people: the share is fitted on the
+others, and the person's level is the 75th percentile of all their frames, labels unread.
+
+| Method | Accuracy, all frames | Macro-F1 | Mean over people | 95 % interval |
+|---|---|---|---|---|
+| eye measure | **0.7556** | **0.7556** | 0.742 | 0.676 to 0.804 |
+| `DrowsinessNet` | 0.5655 | 0.5584 | 0.575 | 0.506 to 0.647 |
+| always "drowsy" | 0.5347 | 0.3484 | 0.551 | 0.483 to 0.622 |
+
+The intervals resample the 28 people, because frames of one person are near-duplicates. They do not
+cover the noise of one training, which §4.1 shows to be large.
+
+**The network does not beat a constant answer.** Its lead over always answering "drowsy" is 0.024 per
+person, interval -0.076 to 0.125. For 11 of 28 people it is wrong more often than right. The eye
+measure leads the network by 0.167 (0.078 to 0.259) and is better for 20 of 28.
+
+**The leak alone gives the withdrawn score.** An eighth network, same code and settings but split at
+random by frame, scores 0.9998: one error in 6270 frames. DDD is cut from the videos of the Real-Life
+Drowsiness Dataset, whose participants labelled each whole video themselves
+([Ghoddoosian et al., 2019](https://arxiv.org/abs/1904.07312)). A network that recognises the video
+has the answer.
+
+**Drivers A, K, O and U were not easier than the rest.** They score 0.574 here against a mean of
+0.6995 in §4.1, below all four seeds. The training and validation people differ, and there is one
+training per group instead of four. These causes have not been separated.
+
+**What the eye measure still cannot do.** It reads all frames of a person before judging one, which a
+running system cannot. It scores 0.30 and 0.44 on the two people who have only drowsy frames, probably
+because it never sees their eyes wide open. And the network gets no look at the person's other frames, so
+part of the lead may come from that.
+
+### 4.2b The global ceiling
+
 **The 0.6294 "ceiling" was a ceiling on the wrong thing.** §3.1's exhaustive test-label sweep gives
 0.6294 as the best any single *global* threshold can reach, and that was read as the limit of
 single-frame EAR — the argument for both PERCLOS and the CNN. It is the limit of *one threshold
@@ -666,8 +705,8 @@ variation only — it is not a fairness result.
 standard deviation over four seeds, validation accuracy that does not track test accuracy, 98.9 %
 training accuracy in epoch one, and a 20.7-point collapse under dimming are four views of the same
 fact: `DrowsinessNet` is memorising per-subject appearance on DDD, not learning signs of
-drowsiness. Its 0.6995 mean should be read as "better than majority class, worse than it looks",
-and the PERCLOS path (§3.1) is the more defensible route to this signal.
+drowsiness. Its 0.6995 mean came from four people; over all 28 it is 0.5655, no better than a constant answer
+(§4.2a), and the PERCLOS path (§3.1) is the more defensible route to this signal.
 
 **Crop padding is validated only directionally.** §4.5 establishes that mismatch is costly and
 that being too tight costs roughly twice as much as being too loose, but the experiment
@@ -702,7 +741,7 @@ Fixing what §4 exposed, in descending order of how much the result would change
 
 1. **Fatigue.** Deduplicate near-identical DDD video frames so the training set stops being
    trivially memorisable, then add an LR schedule and early stopping so checkpoint selection has a
-   real curve to select from. Expect the number to *fall* below 0.6995 and to be worth more.
+   real curve to select from. Judge it on all 28 people (§4.2a), where the score to beat is 0.7556.
 2. **Pain.** HOG + LinearSVC currently outperforms the CNN by 15 macro-F1 points. Either ship the
    HOG pipeline for this task or obtain UNBC-McMaster; training a CNN on 354 images is not
    defensible on the evidence here.

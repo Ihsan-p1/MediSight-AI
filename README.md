@@ -2,11 +2,13 @@
 
 Real-time multi-modal facial analysis: emotion, drowsiness, and a pain proxy, from a webcam.
 
-> Status: rebuilt and re-measured. The previously published numbers (65.91 % emotion,
+> Status: rebuilt and re-measured. The first numbers (65.91 % emotion,
 > 99.97 % fatigue, 100 % pain) were produced with a leaked test split: `random_split` over
 > video frames put near-duplicate frames of the same person in both train and test, so they
-> measured memorisation, not generalisation. On clean subject-disjoint splits the same models
-> score 0.6328 emotion, 0.6995 fatigue, 0.8974 pain (mean of 4 seeds). [`docs/REPORT.md`](docs/REPORT.md) explains
+> measured memorisation, not generalisation. Split by person, the drowsiness network is right on
+> 56.6 % of the frames of people it has never seen (all 28 people tested once; always answering
+> "drowsy" gives 53.5 %). The eye measure gets 75.6 % on the same people. Emotion scores 0.6328 and
+> pain 0.8974 (mean of 4 seeds). [`docs/REPORT.md`](docs/REPORT.md) explains
 > what broke and how it was found; [`docs/UPGRADE.md`](docs/UPGRADE.md) tracks what remains.
 
 ---
@@ -26,8 +28,9 @@ temporal: a frame of someone mid-blink looks identical to a frame of someone fal
 a per-frame classifier cannot tell the two apart. PERCLOS measures the fraction of a 30-second
 window with the eyes closed, which is what the transportation-safety literature actually uses, and it
 needs no training data at all. On the DDD test split its single-frame component, calibrated per
-person, scores 0.7604 macro-F1 against `DrowsinessNet`'s 0.6895 ± 0.0845. The CNN is the
-weaker of the two.
+person, scores 0.7604 macro-F1 against `DrowsinessNet`'s 0.6895 ± 0.0845. Over all 28 people the gap
+is wider, 0.7556 against 0.5584 (see [Every person tested once](#every-person-tested-once)). The CNN
+is the weaker of the two.
 
 ---
 
@@ -241,16 +244,51 @@ retraining at seeds 1 to 3 shows how much of it is luck:
 | Fatigue | 0.6995 ± 0.0807 | 0.6895 ± 0.0845 | 6529 | ±0.0111 | 0.8165 (+1.45 sd) |
 | Pain | 0.8974 ± 0.0377 | 0.8255 ± 0.0329 | **78** | **±0.0683** | 0.9103 (+0.34 sd) |
 
+The fatigue row is one group of four people. It is too high for people in general: see the next section.
+
 Seed spread and the confidence interval measure different things and neither replaces the other:
 the first says how much the number moves if you retrain, the second how much it moves if you had
 drawn a different test set of that size. For emotion and pain the interval is the wider of the two,
 so test-set size is the limiting uncertainty, not seed choice.
 
-Three results worth stating plainly rather than burying:
+### Every person tested once
+
+Four test people are too few for drowsiness, so the 28 DDD people were dealt into seven groups of
+four. Seven networks were trained, each tested on one group, choosing its epoch on another and
+learning from the remaining 20 people. The eye measure was scored on the same 28 people, its one
+constant fitted on the others and no label of the person scored used.
+
+| Method | Accuracy, 41,793 frames | Macro-F1 | Mean over people (95 % interval) |
+|--------|-------------------------|----------|----------------------------------|
+| Eye measure, own level per person | **0.7556** | **0.7556** | 0.742 (0.676 to 0.804) |
+| `DrowsinessNet`, seven trainings | 0.5655 | 0.5584 | 0.575 (0.506 to 0.647) |
+| Always "drowsy" | 0.5347 | 0.3484 | 0.551 (0.483 to 0.622) |
+
+- The network cannot be told apart from always answering "drowsy": it leads by 0.024 per person,
+  interval -0.076 to 0.125. The eye measure beats the network for 20 of 28 people, by 0.167 on
+  average (0.078 to 0.259). The intervals resample people, not frames, and do not cover the noise of
+  a single training.
+- The leaked split, repeated with the same code and settings, scores **0.9998**. DDD is cut from the
+  Real-Life Drowsiness Dataset, where participants
+  [labelled each whole video themselves](https://arxiv.org/abs/1904.07312), so recognising the video
+  is enough to be right.
+- The four people of the table above get 0.574 here, below all four earlier seeds. They were not
+  easier than the rest; the networks learned from other people, and one training differs a lot from
+  the next. These two causes have not been separated.
+- The eye measure reads all frames of a person, without labels, before it judges one. A running
+  system cannot. It fails on the two people who have only drowsy frames (0.30 and 0.44).
+
+```bash
+python -m experiments.person_folds      # eight trainings, about 2.7 h on an RTX 3050, resumable
+python -m experiments.ear_by_person     # no GPU, a few minutes
+python -m experiments.compare_people    # the intervals
+```
+
+### Three results worth stating plainly
 
 - HOG + LinearSVC beats the pain CNN by 15 macro-F1 points, well outside the seed spread.
   With 354 training images, a 2000s-era descriptor is simply the better tool.
-- The drowsiness CNN loses to a per-person EAR threshold. Macro-F1 0.6895 ± 0.0845 against
+- The drowsiness CNN loses to a per-person EAR threshold. On the four people, macro-F1 0.6895 ± 0.0845 against
   0.7604 for one line of eye-aspect-ratio geometry with no training at all: 0.84 sd the wrong
   way, and the two accuracy intervals do not overlap (0.6882 to 0.7105 against 0.7523 to 0.7729). It does
   lead every *global* EAR threshold, by 1.07 sd over the literature 0.21 and 0.95 sd over the best
@@ -368,9 +406,13 @@ experiments/                    one-off measurements -- python -m experiments.<n
   seed_variance.py              mean +/- std across seeds, flags leads inside the spread
   ear_threshold.py              fits one global EAR threshold on val, scores it on test
   perclos_ratio.py              per-person closure ratio: fit on val drivers, score on test
+  person_folds.py               every person tested once, and the leaked split repeated
+  ear_by_person.py              the eye measure on all 28 people, without their labels
+  compare_people.py             both methods person by person, with intervals
   benchmark_fps.py              end-to-end throughput with a per-stage breakdown
 
 tests/test_medisight.py         78 tests, no dataset required
+tests/test_person_folds.py      7 tests for the two per-person experiments
 docs/REPORT.md                  what was measured, what broke, what it means
 docs/UPGRADE.md                 progress tracker, results tables, decisions
 docs/ABLATIONS.md               generated by scripts/run_sweep.py
