@@ -109,7 +109,7 @@ def main():
     except RuntimeError as e:
         print(f"SKIPPED: {e}")
         print("Face detection is required. Run this from the virtualenv -- see the "
-              "Dependency constraints section of README.md.")
+              "Dependency constraints section of SETUP.md.")
         return 1
 
     val_valid = [e for e in val_ears if e is not None]
