@@ -179,15 +179,21 @@ def main():
     ap.add_argument("--checkpoint", default=None)
     ap.add_argument("--arch", choices=["custom", "resnet18"], default="custom")
     ap.add_argument("--multitask", action="store_true")
+    ap.add_argument("--tag", default=None,
+                    help="Output tag (defaults to model name or multitask_<model>)")
     ap.add_argument("--data_root", default="data")
     ap.add_argument("--bins", type=int, default=15)
     ap.add_argument("--workers", type=int, default=0)
     args = ap.parse_args()
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    tag = f"multitask_{args.model}" if args.multitask else args.model
-    ckpt = args.checkpoint or os.path.join(
-        CHECKPOINTS_DIR, f"{'multitask' if args.multitask else args.model}_best.pth")
+    tag = args.tag or (f"multitask_{args.model}" if args.multitask else args.model)
+    if args.checkpoint:
+        ckpt = args.checkpoint
+    elif args.multitask:
+        ckpt = os.path.join(CHECKPOINTS_DIR, "multitask_best.pth")
+    else:
+        ckpt = os.path.join(CHECKPOINTS_DIR, f"{tag}_best.pth")
 
     size = 224 if args.multitask else None
     _, val_ds, test_ds, classes, clean = build_datasets(

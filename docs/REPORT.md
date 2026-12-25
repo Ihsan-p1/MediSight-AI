@@ -669,7 +669,7 @@ of what is there.
 | Robustness sampling draws a class-representative subset | Tested |
 | Sweep resume re-runs on changed command or newer input | Tested |
 
-87 tests, all passing, none requiring a dataset: `python -m unittest discover tests`.
+93 tests, all passing, none requiring a dataset: `python -m unittest discover tests`.
 
 ### 4.8 Throughput
 
@@ -681,11 +681,11 @@ blocks on the sensor, so a webcam loop measures the webcam.
 |---|---|---|---|---|
 | Full pipeline | 15.3 | 65.4 | 64.8 | 79.1 |
 | 3 models, no PERCLOS | 18.2 | 55.1 | 53.8 | 70.5 |
-| Emotion only | 36.6 | 27.4 | 26.7 | 31.4 |
-| Face detection only | 51.2 | 19.6 | 19.5 | 21.7 |
+| Emotion only | 36.6 | 27.3 | 26.6 | 31.4 |
+| Face detection only | 51.2 | 19.5 | 19.5 | 21.7 |
 
 The previously published "~50 FPS on an RTX 3050" is the **detection-only** row, 51.2. It was
-never the number for the system as described. Reading down the table: detection costs 19.6 ms,
+never the number for the system as described. Reading down the table: detection costs 19.5 ms,
 emotion adds 7.8, fatigue and pain together add 27.7, the face mesh adds 10.3. `DrowsinessNet` —
 MobileNetV2 at 224×224 producing two classes — is the single largest cost in the pipeline, and
 §4.2 finds it *behind* a per-person EAR threshold that costs nothing beyond landmarks the mesh row

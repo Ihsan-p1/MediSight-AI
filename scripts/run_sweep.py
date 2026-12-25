@@ -6,7 +6,7 @@ be an overnight job.
 
     py -3.10 -m scripts.run_sweep                  # everything
     py -3.10 -m scripts.run_sweep --stage ablations
-    py -3.10 -m scripts.run_sweep --dry_run        # ~2 min, proves the plumbing works
+    py -3.10 -m scripts.run_sweep --dry_run        # isolated rehearsal -> *_dryrun outputs
 
 Ordering is deliberate: the cheap things that can invalidate everything run first.
   0. pipeline validation (dry runs)  -- if the subject split is broken, stop here
@@ -43,6 +43,10 @@ from medisight.paths import CHECKPOINTS_DIR, DOCS_DIR, RESULTS_DIR, ROOT  # noqa
 STATE_PATH = os.path.join(RESULTS_DIR, "sweep_state.json")
 PY = sys.executable
 
+DRYRUN_HOG_LIMIT = 200
+DRYRUN_EAR_LIMIT = 50
+DRYRUN_EVAL_LIMIT = 64
+
 # Ablation grid from docs/UPGRADE.md 4.2. Emotion only -- it is the one task with enough
 # data for these questions to have interesting answers.
 ABLATIONS = [
@@ -53,20 +57,33 @@ ABLATIONS = [
 ]
 
 
-def load_state():
-    if os.path.exists(STATE_PATH):
-        with open(STATE_PATH) as f:
+def tag_for(name, dry_run=False):
+    return f"{name}_dryrun" if dry_run else name
+
+
+def state_path_for(dry_run=False):
+    if dry_run:
+        return os.path.join(os.path.dirname(STATE_PATH), "sweep_state_dryrun.json")
+    return STATE_PATH
+
+
+def load_state(path=None):
+    target = path or STATE_PATH
+    if os.path.exists(target):
+        with open(target) as f:
             return json.load(f)
     return {"done": {}}
 
 
-def save_state(state):
-    os.makedirs(RESULTS_DIR, exist_ok=True)
-    with open(STATE_PATH, "w") as f:
+def save_state(state, path=None):
+    target = path or STATE_PATH
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    with open(target, "w") as f:
         json.dump(state, f, indent=2)
 
 
-def run(step_name, cmd, state, force=False, allow_fail=False, depends_on=None):
+def run(step_name, cmd, state, force=False, allow_fail=False, depends_on=None,
+        state_path=None):
     # Resume must key on the command, not just the step name: a --dry_run rehearsal
     # runs every step under the same names with --epochs 1, and keying on the name
     # alone let it mark the real sweep as already finished.
@@ -104,7 +121,7 @@ def run(step_name, cmd, state, force=False, allow_fail=False, depends_on=None):
 
     state["done"][step_name] = {"when": time.strftime("%Y-%m-%d %H:%M:%S"),
                                 "seconds": round(dt, 1), "cmd": cmd}
-    save_state(state)
+    save_state(state, state_path)
     print(f"[ok  ] {step_name} in {dt:.0f}s")
     return True
 
@@ -116,23 +133,35 @@ def run(step_name, cmd, state, force=False, allow_fail=False, depends_on=None):
 def stage_validate(a, state):
     """Stage 0. Blocking: nothing downstream is trustworthy if this is wrong."""
     ok = True
+    sp = state_path_for(a.dry_run)
     # Cheapest first, so a broken pipeline surfaces in seconds rather than minutes.
     for task in sorted(a.tasks, key=lambda t: {"pain": 0, "fatigue": 1}.get(t, 2)):
         ok &= run(f"dryrun_{task}",
                   ["-m", "scripts.train", "--model", task, "--dry_run",
                    "--workers", str(a.workers), "--data_root", a.data_root],
-                  state, a.force)
+                  state, a.force, state_path=sp)
     if not ok:
         return False
 
     # Re-read what the dry runs recorded about the split.
     dirty = []
+    missing = []
     for task in ("pain", "fatigue"):
-        p = os.path.join(RESULTS_DIR, f"{task}.json")
-        if os.path.exists(p):
-            with open(p) as f:
-                if not json.load(f).get("split_is_clean", True):
-                    dirty.append(task)
+        if task not in a.tasks:
+            continue
+        p = os.path.join(RESULTS_DIR, f"{task}_dryrun.json")
+        if not os.path.exists(p):
+            missing.append(task)
+            continue
+        with open(p) as f:
+            if not json.load(f).get("split_is_clean", True):
+                dirty.append(task)
+    if missing:
+        print("\n" + "!" * 72)
+        print(f"!!! Missing dry-run validation output for: {', '.join(missing)}")
+        print("!!! Re-run with --force so Stage 0 writes fresh *_dryrun.json files.")
+        print("!" * 72)
+        return False
     if dirty:
         print("\n" + "!" * 72)
         print(f"!!! Subject parsing FAILED for: {', '.join(dirty)}")
@@ -145,33 +174,42 @@ def stage_validate(a, state):
 
 def stage_baselines(a, state):
     ok = True
+    sp = state_path_for(a.dry_run)
     for task in a.tasks:
-        ok &= run(f"baselines_{task}",
-                  ["-m", "medisight.baselines", "--model", task, "--data_root", a.data_root,
-                   "--workers", str(a.workers),
-                   "--resnet_epochs", str(a.resnet_epochs)],
-                  state, a.force, allow_fail=True)
+        cmd = ["-m", "medisight.baselines", "--model", task, "--data_root", a.data_root,
+               "--workers", str(a.workers),
+               "--resnet_epochs", str(a.resnet_epochs)]
+        if a.dry_run:
+            cmd += ["--tag", tag_for(task, True),
+                    "--hog_limit", str(DRYRUN_HOG_LIMIT),
+                    "--ear_limit", str(DRYRUN_EAR_LIMIT)]
+        ok &= run(f"baselines_{task}", cmd, state, a.force, allow_fail=True,
+                  state_path=sp)
     return ok
 
 
 def stage_ablations(a, state):
     ok = True
+    sp = state_path_for(a.dry_run)
     for tag, extra in ABLATIONS:
-        ok &= run(tag,
-                  ["-m", "scripts.train", "--tag", tag, "--epochs", str(a.ablation_epochs),
-                   "--subsample", str(a.subsample), "--workers", str(a.workers),
-                   "--data_root", a.data_root] + extra,
-                  state, a.force, allow_fail=True)
+        out_tag = tag_for(tag, a.dry_run)
+        train_cmd = ["-m", "scripts.train", "--tag", tag,
+                     "--epochs", str(a.ablation_epochs),
+                     "--subsample", str(a.subsample), "--workers", str(a.workers),
+                     "--data_root", a.data_root] + extra
+        if a.dry_run:
+            train_cmd.append("--dry_run")
+        ok &= run(tag, train_cmd, state, a.force, allow_fail=True, state_path=sp)
         # Accuracy alone cannot answer what the class-weighting row is for: the
         # point of weighting is minority recall, and a model that never predicts
         # disgust can still post a decent accuracy. Score each ablation per class.
-        ckpt = os.path.join(CHECKPOINTS_DIR, f"{tag}_best.pth")
+        ckpt = os.path.join(CHECKPOINTS_DIR, f"{out_tag}_best.pth")
         arch = extra[extra.index("--arch") + 1] if "--arch" in extra else "custom"
         ok &= run(f"eval_{tag}",
                   ["-m", "medisight.evaluate", "--model", "emotion", "--checkpoint", ckpt,
-                   "--tag", tag, "--arch", arch, "--data_root", a.data_root,
+                   "--tag", out_tag, "--arch", arch, "--data_root", a.data_root,
                    "--workers", str(a.workers)],
-                  state, a.force, allow_fail=True, depends_on=ckpt)
+                  state, a.force, allow_fail=True, depends_on=ckpt, state_path=sp)
     return ok
 
 
@@ -188,48 +226,68 @@ CLASS_WEIGHTED = {"emotion": False, "fatigue": False, "pain": True}
 
 def stage_final(a, state):
     ok = True
+    sp = state_path_for(a.dry_run)
     for task in a.tasks:
         cmd = ["-m", "scripts.train", "--model", task, "--epochs", str(a.epochs),
                "--workers", str(a.workers), "--data_root", a.data_root]
         if CLASS_WEIGHTED.get(task):
             cmd.append("--class_weights")
-        ok &= run(f"final_{task}", cmd, state, a.force, allow_fail=True)
+        if a.dry_run:
+            cmd.append("--dry_run")
+        ok &= run(f"final_{task}", cmd, state, a.force, allow_fail=True,
+                  state_path=sp)
     if a.multitask:
-        ok &= run("final_multitask",
-                  ["-m", "scripts.train", "--multitask", "--epochs", str(a.epochs),
-                   "--workers", str(a.workers), "--data_root", a.data_root],
-                  state, a.force, allow_fail=True)
+        mt_cmd = ["-m", "scripts.train", "--multitask", "--epochs", str(a.epochs),
+                  "--workers", str(a.workers), "--data_root", a.data_root]
+        if a.dry_run:
+            mt_cmd.append("--dry_run")
+        ok &= run("final_multitask", mt_cmd, state, a.force, allow_fail=True,
+                  state_path=sp)
     return ok
 
 
 def stage_analysis(a, state):
     ok = True
+    sp = state_path_for(a.dry_run)
     for task in a.tasks:
-        ckpt = os.path.join(CHECKPOINTS_DIR, f"{task}_best.pth")
-        ok &= run(f"eval_{task}",
-                  ["-m", "medisight.evaluate", "--model", task, "--robustness",
-                   "--data_root", a.data_root, "--workers", str(a.workers)],
-                  state, a.force, allow_fail=True, depends_on=ckpt)
-        ok &= run(f"calib_{task}",
-                  ["-m", "scripts.calibrate", "--model", task, "--data_root", a.data_root,
-                   "--workers", str(a.workers)],
-                  state, a.force, allow_fail=True, depends_on=ckpt)
-    mt = os.path.join(CHECKPOINTS_DIR, "multitask_best.pth")
+        out_tag = tag_for(task, a.dry_run)
+        ckpt = os.path.join(CHECKPOINTS_DIR, f"{out_tag}_best.pth")
+        ev_cmd = ["-m", "medisight.evaluate", "--model", task, "--robustness",
+                  "--data_root", a.data_root, "--workers", str(a.workers)]
+        cal_cmd = ["-m", "scripts.calibrate", "--model", task,
+                   "--data_root", a.data_root, "--workers", str(a.workers)]
+        if a.dry_run:
+            ev_cmd += ["--tag", out_tag, "--checkpoint", ckpt,
+                       "--robustness_limit", str(DRYRUN_EVAL_LIMIT)]
+            cal_cmd += ["--tag", out_tag, "--checkpoint", ckpt]
+        ok &= run(f"eval_{task}", ev_cmd, state, a.force, allow_fail=True,
+                  depends_on=ckpt, state_path=sp)
+        ok &= run(f"calib_{task}", cal_cmd, state, a.force, allow_fail=True,
+                  depends_on=ckpt, state_path=sp)
+    mt_tag = tag_for("multitask", a.dry_run)
+    mt = os.path.join(CHECKPOINTS_DIR, f"{mt_tag}_best.pth")
     if a.multitask and os.path.exists(mt):
         for task in a.tasks:
-            ok &= run(f"eval_multitask_{task}",
-                      ["-m", "medisight.evaluate", "--model", task, "--multitask",
-                       "--data_root", a.data_root, "--workers", str(a.workers)],
-                      state, a.force, allow_fail=True, depends_on=mt)
+            mt_ev_cmd = ["-m", "medisight.evaluate", "--model", task, "--multitask",
+                         "--data_root", a.data_root, "--workers", str(a.workers)]
+            if a.dry_run:
+                mt_ev_cmd += ["--tag", f"{mt_tag}_{task}", "--checkpoint", mt]
+            ok &= run(f"eval_multitask_{task}", mt_ev_cmd, state, a.force,
+                      allow_fail=True, depends_on=mt, state_path=sp)
     return ok
 
 
 def stage_crop(a, state):
-    return run("crop_sensitivity",
-               ["-m", "experiments.crop_sensitivity", "--model", "emotion",
-                "--data_root", a.data_root, "--workers", str(a.workers)],
-               state, a.force, allow_fail=True,
-               depends_on=os.path.join(CHECKPOINTS_DIR, "emotion_best.pth"))
+    sp = state_path_for(a.dry_run)
+    out_tag = tag_for("emotion", a.dry_run)
+    ckpt = os.path.join(CHECKPOINTS_DIR, f"{out_tag}_best.pth")
+    cmd = ["-m", "experiments.crop_sensitivity", "--model", "emotion",
+           "--data_root", a.data_root, "--workers", str(a.workers)]
+    if a.dry_run:
+        cmd += ["--tag", out_tag, "--checkpoint", ckpt,
+                "--limit", str(DRYRUN_EVAL_LIMIT)]
+    return run("crop_sensitivity", cmd, state, a.force, allow_fail=True,
+               depends_on=ckpt, state_path=sp)
 
 
 # =============================================================
@@ -250,30 +308,31 @@ def _cell(v, fmt="{:.4f}"):
 
 def write_report(a):
     """Assemble results/*.json into markdown tables matching docs/UPGRADE.md section 4."""
+    dry = bool(getattr(a, "dry_run", False))
     out = ["# Sweep results", "",
            f"Generated {time.strftime('%Y-%m-%d %H:%M:%S')}.",
            f"Ablation subsample fraction: **{a.subsample:.0%}** of the train split "
            "(val and test at full size).", ""]
 
-    # A rehearsal writes to the same results/*.json as a real sweep, so the tables
-    # below would look publishable while holding 1-epoch noise. Stamp them loudly
-    # instead of trusting whoever pastes the file to remember which run made it.
     rehearsal = [t for t in a.tasks
-                 if ((_load(f"{t}.json") or {}).get("config") or {}).get("epochs") == 1]
-    if rehearsal:
+                 if ((_load(f"{tag_for(t, dry)}.json") or {}).get("config") or {}).get("epochs") == 1]
+    if dry or rehearsal:
+        detail = (f"Trained for 1 epoch: {', '.join(rehearsal)}. "
+                  if rehearsal else "Dry-run rehearsal output. ")
         out += ["> **REHEARSAL OUTPUT -- DO NOT PUBLISH.** "
-                f"Trained for 1 epoch: {', '.join(rehearsal)}. "
+                f"{detail}"
                 "These numbers are plumbing checks, not results. "
-                "Re-run without `--dry_run` to replace them.", ""]
+                "Re-run without `--dry_run` to produce publishable tables.", ""]
 
     # -- baselines
     out += ["## Baselines", "",
             "| Task | Majority | HOG+LinearSVC | ResNet18 | EAR | Ours |",
             "|------|----------|---------------|----------|-----|------|"]
     for task in a.tasks:
-        b = _load(f"{task}_baselines.json") or {}
+        t_tag = tag_for(task, dry)
+        b = _load(f"{t_tag}_baselines.json") or {}
         bl = b.get("baselines", {})
-        ours = _load(f"{task}.json") or {}
+        ours = _load(f"{t_tag}.json") or {}
 
         def g(k):
             v = bl.get(k, {})
@@ -286,7 +345,7 @@ def write_report(a):
 
     # The "Ours" column above is a single run. Whether any lead in it is a result or a
     # lucky seed is not answerable from this table, so say so and point at the spread.
-    sv = _load("seed_variance.json")
+    sv = None if dry else _load("seed_variance.json")
     if sv:
         out += ["The `Ours` column is one seed. Across seeds:", "",
                 "| Task | Test accuracy | Macro-F1 | Shipped checkpoint |",
@@ -319,8 +378,9 @@ def write_report(a):
             "abl_C_aug_cw": ("on", "on", "EmotionNet"),
             "abl_D_resnet": ("on", "on", "ResNet18")}
     for tag, (aug, cw, arch) in spec.items():
-        r = _load(f"{tag}.json") or {}
-        ev = _load(f"{tag}_eval.json") or {}
+        a_tag = tag_for(tag, dry)
+        r = _load(f"{a_tag}.json") or {}
+        ev = _load(f"{a_tag}_eval.json") or {}
         f1 = _cell(ev.get("macro", {}).get("f1"))
         dis = _cell(ev.get("per_class", {}).get("disgust", {}).get("recall"))
         out.append(f"| {tag[4]} | {aug} | {cw} | {arch} "
@@ -329,12 +389,12 @@ def write_report(a):
     out.append("")
 
     # -- multitask
-    mt = _load("multitask.json")
+    mt = _load(f"{tag_for('multitask', dry)}.json")
     out += ["## Multi-task vs separate", "",
             "| Task | Separate | MultiTaskNet | Delta |",
             "|------|----------|--------------|-------|"]
     for task in a.tasks:
-        sep = (_load(f"{task}.json") or {}).get("test_acc")
+        sep = (_load(f"{tag_for(task, dry)}.json") or {}).get("test_acc")
         joint = (mt or {}).get("test_acc_per_task", {}).get(task)
         delta = (joint - sep) if isinstance(sep, float) and isinstance(joint, float) else None
         out.append(f"| {task} | {_cell(sep)} | {_cell(joint)} | "
@@ -346,7 +406,7 @@ def write_report(a):
             "| Model | ECE before | ECE after | T | Acc unchanged |",
             "|-------|-----------|-----------|---|---------------|"]
     for task in a.tasks:
-        c = _load(f"{task}_calibration.json") or {}
+        c = _load(f"{tag_for(task, dry)}_calibration.json") or {}
         same = ("yes" if abs(c.get("accuracy_before", 0) -
                              c.get("accuracy_after", 0)) < 1e-9 else "NO -- bug")
         out.append(f"| {task} | {_cell(c.get('ece_before'))} "
@@ -355,7 +415,7 @@ def write_report(a):
     out.append("")
 
     # -- crop
-    cs = _load("emotion_crop_sensitivity.json")
+    cs = _load(f"{tag_for('emotion', dry)}_crop_sensitivity.json")
     out += ["## Crop-padding sensitivity", ""]
     if cs:
         out += ["| Padding | Accuracy |", "|---------|----------|"]
@@ -385,7 +445,7 @@ def write_report(a):
     # -- robustness
     out += ["## Robustness", "", "| Perturbation | " +
             " | ".join(a.tasks) + " |", "|---|" + "---|" * len(a.tasks)]
-    evs = {t: _load(f"{t}_eval.json") or {} for t in a.tasks}
+    evs = {t: _load(f"{tag_for(t, dry)}_eval.json") or {} for t in a.tasks}
     names = []
     for t in a.tasks:
         names = list((evs[t].get("robustness") or {}).get("perturbed", {}).keys()) or names
@@ -402,7 +462,7 @@ def write_report(a):
     # -- integrity
     out += ["## Split integrity", ""]
     for task in a.tasks:
-        r = _load(f"{task}.json") or {}
+        r = _load(f"{tag_for(task, dry)}.json") or {}
         c = r.get("split_is_clean")
         if c is None:
             how = "_pending_"
@@ -421,12 +481,16 @@ def write_report(a):
     out.append("")
 
     os.makedirs(RESULTS_DIR, exist_ok=True)
-    os.makedirs(DOCS_DIR, exist_ok=True)
-    path = os.path.join(DOCS_DIR, "ABLATIONS.md")
+    if dry:
+        path = os.path.join(RESULTS_DIR, "ABLATIONS_dryrun.md")
+    else:
+        os.makedirs(DOCS_DIR, exist_ok=True)
+        path = os.path.join(DOCS_DIR, "ABLATIONS.md")
     with open(path, "w") as f:
         f.write("\n".join(out))
     print(f"\nTables -> {path}")
-    print("Paste these into docs/UPGRADE.md section 4 and docs/REPORT.md.")
+    if not dry:
+        print("Paste these into docs/UPGRADE.md section 4 and docs/REPORT.md.")
 
 
 # =============================================================
@@ -459,9 +523,10 @@ def main():
         a.epochs = a.ablation_epochs = a.resnet_epochs = 1
         a.subsample = 0.02
         a.force = True
-        print("DRY RUN: 1 epoch, 2% of data. Proves the plumbing; numbers are noise.\n")
+        print("DRY RUN: 1 epoch (2% train subsample for CNN stages; baselines still "
+              "evaluate full test sets), isolated to *_dryrun outputs. Numbers are noise.\n")
 
-    state = load_state()
+    state = load_state(state_path_for(a.dry_run))
     t0 = time.time()
 
     stages = {"validate": stage_validate, "baselines": stage_baselines,
@@ -487,7 +552,8 @@ def main():
 
     write_report(a)
     print(f"\nSweep finished in {(time.time() - t0) / 60:.1f} min.")
-    print("Remaining by hand: fill docs/UPGRADE.md section 4 and the README/REPORT tables.")
+    if not a.dry_run:
+        print("Remaining by hand: fill docs/UPGRADE.md section 4 and the README/REPORT tables.")
 
 
 if __name__ == "__main__":

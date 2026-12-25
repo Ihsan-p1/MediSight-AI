@@ -17,7 +17,8 @@ python -m venv .venv
 pip install -r requirements.txt
 
 # CUDA 12.4 (RTX 3050 and similar): install typing-extensions from PyPI first,
-# because the PyTorch cu124 wheel index does not ship a wheel for it
+# because older pip (e.g. 23.0.1) rejects the cu124 typing-extensions wheel name
+# and cannot build its sdist from that index
 pip install typing-extensions
 pip install torch==2.6.0 torchvision==0.21.0 --index-url https://download.pytorch.org/whl/cu124
 pip install -r requirements.txt
@@ -83,7 +84,7 @@ python -m scripts.train --multitask --epochs 15
 python -m scripts.run_sweep
 ```
 
-`scripts/run_sweep.py` records completed steps in `results/sweep_state.json` and updates `docs/ABLATIONS.md`. Avoid running `run_sweep.py --dry_run` on a checkout whose trained checkpoints or results you want to keep: it sets `epochs=1` and `force=True`, overwriting `checkpoints/*_best.pth`, `results/*.json` and `docs/ABLATIONS.md`, and the HOG baseline fits still take ~7.6 minutes.
+`scripts/run_sweep.py` records completed steps in `results/sweep_state.json` and updates `docs/ABLATIONS.md` (note: an older `sweep_state.json` from before `-m scripts.*` invocations will re-run all steps unless skipped). A rehearsal run (`python -m scripts.run_sweep --dry_run`) isolates its outputs to `*_dryrun` checkpoints and results, `results/sweep_state_dryrun.json` and `results/ABLATIONS_dryrun.md`, leaving real checkpoints, results and `docs/ABLATIONS.md` untouched (the baselines stage still evaluates full test sets and 1-epoch ResNet18).
 
 Common training flags: `--no_aug`, `--class_weights`, `--arch resnet18`, `--subsample 0.3`, `--seed 1`, `--dry_run`.
 
@@ -196,7 +197,7 @@ experiments/
   perclos_ratio.py        per-person closure ratio fit
   benchmark_fps.py        end-to-end throughput breakdown
 
-tests/                    87 unit tests (no dataset or GPU required)
+tests/                    93 unit tests (no dataset or GPU required)
 docs/                     REPORT.md, UPGRADE.md, ABLATIONS.md
 results/                  JSON metrics and plots backing every table
 ```

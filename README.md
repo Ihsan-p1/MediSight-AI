@@ -65,7 +65,7 @@ python -m unittest discover tests
 python -c "from medisight.face_detector import FaceDetector; FaceDetector(); print('mediapipe OK')"
 ```
 
-The 87 unit tests need no dataset, GPU or checkpoints. [SETUP.md](SETUP.md) covers CUDA 12.4 install, dependency constraints, dataset downloads, training, reproducing the 28-driver and 4-seed evaluations, webcam controls, the Python API and repository layout.
+The 93 unit tests need no dataset, GPU or checkpoints. [SETUP.md](SETUP.md) covers CUDA 12.4 install, dependency constraints, dataset downloads, training, reproducing the 28-driver and 4-seed evaluations, webcam controls, the Python API and repository layout.
 
 ## Licence
 
